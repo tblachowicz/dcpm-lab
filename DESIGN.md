@@ -38,7 +38,7 @@ How they connect:
 - The shop page loads a thin `PaymentRequest` polyfill. For the `digital-credential-payment` method it does nothing but exchange messages with a cross-origin iframe from `browser.dcpm-lab.loft70.net`, which renders the sheet. The merchant's script therefore cannot read the sheet's contents.
 - The browser stand-in opens the selected wallet in a frame on that wallet's own origin, styled as an operating-system dialog. Wallet keys are non-extractable WebCrypto keys stored on the wallet's origin.
 - Instrument records are pre-synchronized, as the spec expects. Choosing a scenario on the lab home pushes each wallet's records into the browser stand-in's cache; `show()` reads the cache and never calls a wallet.
-- Mock limitation: a real payment sheet is browser chrome that the page cannot cover or restyle. Here it is an iframe the merchant page could, in principle, tamper with. The mock does not attempt to prevent that.
+- Mock limitation: a real payment sheet is browser chrome that the page cannot cover or restyle. Here it is an iframe the merchant page could, in principle, tamper with. The mock does not attempt to prevent that. Because the sheet frame sits inside the shop page, wallet pages must also allow the shop origin in `frame-ancestors`, which checks every ancestor frame.
 
 ## Hosting
 
@@ -123,8 +123,8 @@ A drawer on the shop page, loaded as an iframe from `dcpm-lab.loft70.net` and la
 ## Build plan
 
 1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates). Done.
-2. Polyfill, sheet and state machine; Green Wallet with simulated signing; scenario 1 end to end.
-3. Real cryptography end to end and shop server completion.
+2. Polyfill, sheet and state machine; Green Wallet; scenario 1 end to end. Done, with real request signing (ES256 with `x5c`) and an encrypted response (ECDH-ES JWE). `npm run e2e` checks it in Chrome.
+3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them.
 4. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync.
 5. Scenario 4 with fallback 4a.
 6. Inspector.

@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import { handle } from "../src/index.ts";
-import { siteForHost } from "../src/sites.ts";
+import { handle, type Deps } from "../src/worker/index.ts";
+import { originFor, siteForHost } from "../src/shared/sites.ts";
 
 describe("siteForHost", () => {
 	it.each([
@@ -24,6 +24,13 @@ describe("siteForHost", () => {
 	);
 });
 
+describe("originFor", () => {
+	it("links sites within the same deployment", () => {
+		expect(originFor("browser", "https://shop.dcpm-lab.loft70.net")).toBe("https://browser.dcpm-lab.loft70.net");
+		expect(originFor("lab", "http://green-wallet.dcpm-lab.localhost:5173/x")).toBe("http://dcpm-lab.localhost:5173");
+	});
+});
+
 describe("worker", () => {
 	it("reports the site for a known host", async () => {
 		const response = await exports.default.fetch("https://green-wallet.dcpm-lab.loft70.net/__health");
@@ -31,28 +38,57 @@ describe("worker", () => {
 	});
 
 	// The asset store is not available in tests, so record what is asked of it.
-	async function assetPathFor(url: string): Promise<string> {
+	function fakeDeps(): Deps & { requested: () => string; headers: Record<string, string> } {
 		let requested = "";
-		const assets = {
-			fetch: async (input: RequestInfo | URL) => {
-				requested = new URL(input instanceof Request ? input.url : input).pathname;
-				return new Response("ok");
-			},
+		const headers: Record<string, string> = {};
+		return {
+			requested: () => requested,
+			headers,
+			assets: {
+				fetch: async (input: RequestInfo | URL) => {
+					requested = new URL(input instanceof Request ? input.url : input).pathname;
+					return new Response("<!DOCTYPE html>", { headers: { "content-type": "text/html", ...headers } });
+				},
+			} as unknown as Fetcher,
+			shopApi: async () => new Response("shop api"),
 		};
-		await handle(new Request(url), assets as unknown as Fetcher);
-		return requested;
 	}
 
-	it("serves each site from its own asset folder", async () => {
-		expect(await assetPathFor("https://shop.dcpm-lab.loft70.net/")).toBe("/shop/");
-		expect(await assetPathFor("https://dcpm-lab.loft70.net/x.js")).toBe("/lab/x.js");
-		expect(await assetPathFor("https://orange-wallet.dcpm-lab.loft70.net/a/b")).toBe("/orange-wallet/a/b");
+	async function assetPathFor(url: string): Promise<string> {
+		const deps = fakeDeps();
+		await handle(new Request(url), deps);
+		return deps.requested();
+	}
+
+	it("serves each site from its own pages folder", async () => {
+		expect(await assetPathFor("https://shop.dcpm-lab.loft70.net/")).toBe("/sites/shop/");
+		expect(await assetPathFor("https://dcpm-lab.loft70.net/x.html")).toBe("/sites/lab/x.html");
+		expect(await assetPathFor("https://orange-wallet.dcpm-lab.loft70.net/present/")).toBe("/sites/orange-wallet/present/");
 	});
 
-	it("cannot reach another site's files by path", async () => {
-		expect(await assetPathFor("https://shop.dcpm-lab.loft70.net/green-wallet/index.html")).toBe(
-			"/shop/green-wallet/index.html",
+	it("cannot reach another site's pages by path", async () => {
+		expect(await assetPathFor("https://shop.dcpm-lab.loft70.net/sites/green-wallet/")).toBe("/sites/shop/sites/green-wallet/");
+	});
+
+	it("serves shared build output unscoped", async () => {
+		expect(await assetPathFor("https://shop.dcpm-lab.loft70.net/assets/main-abc.js")).toBe("/assets/main-abc.js");
+	});
+
+	it("routes the shop API on the shop origin only", async () => {
+		const shop = await handle(new Request("https://shop.dcpm-lab.loft70.net/api/orders", { method: "POST" }), fakeDeps());
+		expect(await shop.text()).toBe("shop api");
+		const deps = fakeDeps();
+		await handle(new Request("https://browser.dcpm-lab.loft70.net/api/orders", { method: "POST" }), deps);
+		expect(deps.requested()).toBe("/sites/browser/api/orders");
+	});
+
+	it("lets only the shop embed the sheet, and only the browser embed wallets", async () => {
+		const csp = async (url: string) => (await handle(new Request(url), fakeDeps())).headers.get("content-security-policy");
+		expect(await csp("https://browser.dcpm-lab.loft70.net/sheet/")).toBe("frame-ancestors https://shop.dcpm-lab.loft70.net");
+		expect(await csp("https://green-wallet.dcpm-lab.loft70.net/present/")).toBe(
+			"frame-ancestors https://browser.dcpm-lab.loft70.net https://shop.dcpm-lab.loft70.net",
 		);
+		expect(await csp("https://shop.dcpm-lab.loft70.net/")).toBe("frame-ancestors 'none'");
 	});
 
 	it("rejects unknown hosts", async () => {

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dcpm-lab</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 44rem; padding: 0 1rem; color: #1a1a1a; }
+  li { margin: 0.3rem 0; }
+</style>
+</head>
+<body>
+<h1>dcpm-lab</h1>
+<p>An interactive mock of the W3C Digital Credential Payment Method for card payments. Each party runs on its own origin.</p>
+<ul>
+  <li><a data-site="shop" href="#">Lab Shop</a>: the merchant. Start a checkout here.</li>
+  <li><a data-site="green-wallet" href="#">Green Wallet</a> and <a data-site="orange-wallet" href="#">Orange Wallet</a>: the credential managers and the cards they hold.</li>
+</ul>
+<p>Scenario 1 (one wallet, one card) is active. The scenario picker and the inspector are coming in later steps.</p>
+<script>
+  for (const a of document.querySelectorAll("a[data-site]")) {
+    a.href = `${location.protocol}//${a.dataset.site}.${location.host}/`;
+  }
+</script>
+</body>
+</html>

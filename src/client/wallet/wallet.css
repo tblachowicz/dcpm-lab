@@ -1,0 +1,34 @@
+:root { color-scheme: light; font: 14px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; color: #1d1d1f; --brand: #555; }
+html, body { margin: 0; }
+
+/* Ceremony: drawn like an operating-system dialog above the browser. */
+.present, .present body { height: 100%; background: transparent; }
+.backdrop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 0.18); }
+.dialog { width: 340px; background: #fbfbfd; border-radius: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / 0.35), 0 0 0 0.5px rgb(0 0 0 / 0.2); padding: 0 22px 18px; outline: none; animation: pop 150ms ease-out; }
+@keyframes pop { from { transform: scale(0.96); opacity: 0; } }
+.dialog header { display: flex; align-items: center; gap: 8px; margin: 0 -22px 14px; padding: 12px 22px; border-radius: 14px 14px 0 0; background: var(--brand); color: #fff; font-weight: 600; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: #fff; opacity: 0.9; }
+.lead { margin: 0; text-align: center; }
+.amount { margin: 4px 0 14px; text-align: center; font-size: 30px; font-weight: 600; letter-spacing: -0.5px; }
+.card { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; background: #fff; border: 1px solid #e3e3e8; }
+.card svg { width: 64px; height: 40px; flex: none; }
+.shares { margin: 12px 0 0; color: #515154; font-size: 13px; }
+.shares p { margin: 0 0 2px; }
+.shares ul { margin: 0; padding-left: 18px; }
+.auth { min-height: 20px; margin-top: 10px; text-align: center; color: #515154; }
+.auth.ok { color: #1e7f4f; font-weight: 600; }
+.reason { color: #b3261e; text-align: center; }
+.dialog footer { display: flex; gap: 8px; margin-top: 12px; }
+.dialog footer button { flex: 1; font: inherit; font-weight: 500; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.secondary { background: #fff; border: 1px solid #d2d2d7; color: #1d1d1f; }
+.primary { background: var(--brand); border: 1px solid var(--brand); color: #fff; }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Wallet home page. */
+.home { max-width: 560px; margin: 3rem auto; padding: 0 1rem; }
+.home h1 { display: flex; align-items: center; gap: 10px; }
+.home h1 .dot { background: var(--brand); width: 18px; height: 18px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; padding: 0; list-style: none; }
+.cards svg { width: 100%; height: auto; display: block; }
+.muted { color: #6e6e73; }

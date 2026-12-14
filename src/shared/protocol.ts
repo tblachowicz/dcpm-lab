@@ -1,0 +1,79 @@
+// Messages between the parties. Each hop runs over a MessagePort handed over
+// in a single postMessage, so the receiver can check the sender's origin once.
+import type { Amount, LineItem } from "./checkout.ts";
+
+// --- Merchant page (PaymentRequest polyfill) <-> browser payment sheet ---
+
+export interface SheetDetails {
+	total: LineItem;
+	displayItems: LineItem[];
+	error?: string;
+}
+
+export interface DigitalCredentialMetadata {
+	instrumentType?: string;
+	network?: string;
+	fundingType?: "credit" | "debit" | "prepaid" | "charge";
+	accountType?: "checking" | "savings";
+}
+
+export interface DigitalCredentialMethodDetails {
+	type: string;
+	instrumentHandle: string;
+	metadata?: DigitalCredentialMetadata;
+}
+
+export interface DigitalCredentialSignedRequest {
+	protocol: string;
+	data: Record<string, unknown>;
+}
+
+export interface SerializedError {
+	name: string;
+	message: string;
+}
+
+/** Sent by the page with the port, to open the sheet. */
+export interface OpenSheet {
+	type: "dcpm:open-sheet";
+	requestId: string;
+	credentialQuery: unknown;
+	details: SheetDetails;
+}
+
+export type PageToSheet =
+	| { type: "update"; details: SheetDetails | null }
+	| { type: "authorize-dispatched"; outcome: "respond"; instrumentHandle: string }
+	| { type: "authorize-dispatched"; outcome: "decline"; reason: string }
+	| { type: "authorize-dispatched"; outcome: "none" }
+	| { type: "signed-request"; ok: true; value: unknown }
+	| { type: "signed-request"; ok: false }
+	| { type: "complete"; result: "success" | "fail" | "unknown" }
+	| { type: "abort" };
+
+export type SheetToPage =
+	| { type: "methodchange"; methodName: string; methodDetails: DigitalCredentialMethodDetails }
+	| { type: "authorize"; total: Amount }
+	| { type: "accept"; methodName: string; details: { protocol: string; data: unknown } }
+	| { type: "reject"; error: SerializedError }
+	| { type: "closed" };
+
+// --- Browser <-> credential manager (wallet) ---
+
+/** Sent by the browser with the port, to start the wallet's ceremony. */
+export interface PresentRequest {
+	type: "dcpm:present";
+	/** The Digital Credentials API request, unchanged from the merchant. */
+	request: DigitalCredentialSignedRequest;
+	/** The origin of the page that made the request, as the browser saw it. */
+	origin: string;
+	/** The total shown in the payment sheet. */
+	total: Amount;
+	/** Opaque, wallet-scoped id of the instrument the user chose. */
+	instrumentId: string;
+}
+
+export type WalletToBrowser =
+	| { type: "result"; outcome: "credential"; data: Record<string, unknown> }
+	| { type: "result"; outcome: "cancelled" }
+	| { type: "result"; outcome: "error"; error: SerializedError };
