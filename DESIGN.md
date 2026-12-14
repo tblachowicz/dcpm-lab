@@ -1,0 +1,136 @@
+# dcpm-lab design
+
+dcpm-lab is an interactive mock of the W3C [Digital Credential Payment Method](digital-credential-payment-method/) (DCPM) for card payments. Its purpose is to make the user experience of a DCPM payment inside a Payment Request API invocation tangible, for an internal Mastercard team and for discussion in EMVCo and FIDO working groups.
+
+Spec sources: `digital-credential-payment-method/explainers/explainer.md` and `digital-credential-payment-method/index.html`.
+
+## Scope
+
+In scope:
+
+- The Payment Request flow for `digital-credential-payment`: sheet, instrument selection (`paymentmethodchange`), Pay (`paymentauthorize`), the wallet's approval screen, and the `PaymentResponse`.
+- The trust boundaries between merchant page, browser, wallet and merchant server, and what data crosses each one.
+- Real cryptography on the wire (signed request, key-bound presentation, encrypted response).
+- Desktop Chrome first.
+
+Out of scope for now:
+
+- Mobile form factor and cross-device (phone wallet via QR) flows.
+- Credential issuance and issuer trust; payment provider and card issuer authorization.
+- Server-side verification beyond decrypting the response and checking nonce and amount.
+- The `org-iso-mdoc` protocol; only `openid4vp-v1-signed` with `dc+sd-jwt` is used.
+- Fallbacks other than 4a (see Scenarios).
+
+## Parties and origins
+
+Each party is a separate origin under `dcpm-lab.loft70.net`, so the browser enforces the isolation the spec describes. All hostnames are subdomains of one site (`loft70.net`), which keeps embedded frames from getting partitioned storage.
+
+| Origin | Role | Contents |
+|---|---|---|
+| `dcpm-lab.loft70.net` | Lab home | Scenario picker, explainer per scenario, inspector |
+| `shop.dcpm-lab.loft70.net` | Merchant | Store page using the spec's merchant code unchanged; signing and completion endpoints |
+| `browser.dcpm-lab.loft70.net` | Browser (user agent) stand-in | Payment sheet, DCPM state machine, instrument matching, `instrumentHandle`, signed-request checks, timeout |
+| `blue-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
+| `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Blue Wallet |
+
+How they connect:
+
+- The shop page loads a thin `PaymentRequest` polyfill. For the `digital-credential-payment` method it does nothing but exchange messages with a cross-origin iframe from `browser.dcpm-lab.loft70.net`, which renders the sheet. The merchant's script therefore cannot read the sheet's contents.
+- The browser stand-in opens the selected wallet in a frame on that wallet's own origin, styled as an operating-system dialog. Wallet keys are non-extractable WebCrypto keys stored on the wallet's origin.
+- Instrument records are pre-synchronized, as the spec expects. Choosing a scenario on the lab home pushes each wallet's records into the browser stand-in's cache; `show()` reads the cache and never calls a wallet.
+- Mock limitation: a real payment sheet is browser chrome that the page cannot cover or restyle. Here it is an iframe the merchant page could, in principle, tamper with. The mock does not attempt to prevent that.
+
+## Hosting
+
+- One Cloudflare Worker serving static assets and a few endpoints, routing by `Host` header.
+- Each hostname is attached as a Workers Custom Domain. `loft70.net` is a full-setup Cloudflare zone. Universal SSL covers only one subdomain level, but per the Workers Custom Domains docs, each Custom Domain gets its own generated certificate, including multi-level hostnames such as `shop.dcpm-lab.loft70.net`, with no Advanced Certificate Manager subscription needed. Plain Workers Routes would not get this, so Custom Domains are required. To be confirmed on the first deploy.
+- A Durable Object stores orders and single-use nonces.
+- Worker secrets: merchant request-signing key, demo issuer key.
+- Stack: TypeScript, Vite multi-page build, Hono for routing, `jose` for JWS and JWE in both Worker and browser.
+
+## Flow
+
+```mermaid
+sequenceDiagram
+    participant M as Shop page
+    participant B as Browser stand-in
+    participant W as Wallet
+    participant S as Shop server
+    M->>B: new PaymentRequest(digital-credential-payment, credentialQuery)
+    M->>B: show()
+    Note over B: Read cached instrument records, match against credentialQuery
+    Note over B: User selects a card, new instrumentHandle (UUID v4)
+    B->>M: paymentmethodchange(type "card", network, instrumentHandle)
+    M->>B: updateWith(total)
+    Note over B: User clicks Pay
+    B->>M: paymentauthorize(total)
+    M->>S: sign(orderId, total)
+    S-->>M: openid4vp-v1-signed request (JWS)
+    M->>B: respondWith(signedRequest, instrumentHandle)
+    Note over B: Check handle, amount in transaction_data, dcql_query
+    B->>W: request + origin + total, constrained to the selected card
+    Note over W: Verify signature, expected_origins, amount; show approval; authenticate
+    W-->>B: encrypted presentation (JWE)
+    B->>M: PaymentResponse { protocol, data }
+    M->>S: complete(data)
+    Note over S: Decrypt, check nonce and transaction_data hash
+```
+
+## Cryptography
+
+- Merchant request: ES256 JWS request object (`typ: oauth-authz-req+jwt`) signed by the shop server, with `client_id` `x509_san_dns:shop.dcpm-lab.loft70.net` and an `x5c` chain from a lab CA. Payload: `expected_origins`, fresh `nonce`, `dcql_query` equal to the page's `credentialQuery`, one `transaction_data` entry of type `digital-credential-payment` with the amount, `response_mode: dc_api.jwt`, and an ephemeral P-256 response-encryption key in `client_metadata`.
+- Card credential: SD-JWT VC, `vct` `https://credentials.dcpm-lab.loft70.net/payment-card`, with claims `network`, `last4` and `art`, and `cnf` bound to the wallet's device key. A small provisioning endpoint on each wallet origin signs it with the demo issuer key when a scenario is set up. Nobody verifies the issuer signature.
+- Presentation: SD-JWT with a KB-JWT carrying `nonce`, `aud` `origin:https://shop.dcpm-lab.loft70.net` and `transaction_data_hashes`, encrypted to the merchant as a JWE (`ECDH-ES`, `A128GCM`).
+- Shop server on completion: decrypt, check the nonce is known and unused, check the `transaction_data` hash, show the disclosed claims.
+
+## Card data visibility
+
+| Data | Payment sheet (browser) | Merchant page during checkout | Merchant after payment |
+|---|---|---|---|
+| Wallet name, card art, network, last four | Yes, from the instrument record | No | Only claims requested in the DCQL query |
+| `type` (merchant's own query id, `card`) | n/a | Yes | n/a |
+| `network` metadata (`mastercard`, `visa`) | n/a | Yes | n/a |
+| `instrumentHandle` (UUID v4, new per selection) | Issued here | Yes | No |
+
+Branding is generic: card art is generated, showing the network name as text plus the last four digits. No network, issuer or wallet product logos.
+
+## Scenarios
+
+| # | Blue Wallet | Orange Wallet | What it shows |
+|---|---|---|---|
+| 1 | Mastercard ...4444 | none | Baseline flow end to end |
+| 2 | Mastercard ...4444, Visa ...1111 | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection |
+| 3 | Mastercard ...4444 | Visa ...1111 | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
+| 4 | none | none | No matching card, fallback 4a |
+
+Fallback 4a: DCPM is the only method in the `PaymentRequest`. The sheet still opens, shows no cards, and explains that this merchant accepts cards from digital wallets and how to add one. Cancelling (or leaving to add a card) rejects `show()` with `AbortError`, identical to a user who has cards and cancels. The shop then offers "Pay another way" (a stub card form) to every user whose checkout was cancelled, since it cannot tell the cases apart.
+
+Spec gap surfaced in the inspector: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInstrument()`, which could reveal that the user has no matching card. The stand-in answers it the same way as `canMakePayment()`.
+
+## Lab controls
+
+- Authentication: wallet authenticates the user (default), or the browser collects authentication at Pay and passes an attestation to the wallet (allowed by the spec, open issue). Shows one confirmation versus two.
+- Error toggles: merchant `decline()`, signing timeout, user cancels in the wallet, wallet returns `access_denied`, amount mismatch (`SecurityError`).
+
+## Inspector
+
+A drawer on the shop page, loaded as an iframe from `dcpm-lab.loft70.net` and labelled as lab tooling, not part of the merchant. Every origin posts trace events to it with `postMessage`, and it checks each sender's origin. It shows:
+
+- a live four-lane sequence diagram (shop page, browser, wallet, shop server);
+- decoded payloads (request JWS, `transaction_data`, KB-JWT, response);
+- for each step, which data the merchant can see, which stays in the browser, and which stays in the wallet.
+
+## Build plan
+
+1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates).
+2. Polyfill, sheet and state machine; Blue Wallet with simulated signing; scenario 1 end to end.
+3. Real cryptography end to end and shop server completion.
+4. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync.
+5. Scenario 4 with fallback 4a.
+6. Inspector.
+7. Lab controls (authentication mode, error toggles).
+
+## Open questions
+
+- Scenario 2: keep the price fixed, or apply a network-based price change to show the `updateWith` UX (highlighted total, Pay briefly disabled)?
+- Later: mobile form factor, cross-device wallet flow, fallbacks 4b and 4c.
