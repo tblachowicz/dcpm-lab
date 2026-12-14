@@ -30,8 +30,8 @@ Each party is a separate origin under `dcpm-lab.loft70.net`, so the browser enfo
 | `dcpm-lab.loft70.net` | Lab home | Scenario picker, explainer per scenario, inspector |
 | `shop.dcpm-lab.loft70.net` | Merchant | Store page using the spec's merchant code unchanged; signing and completion endpoints |
 | `browser.dcpm-lab.loft70.net` | Browser (user agent) stand-in | Payment sheet, DCPM state machine, instrument matching, `instrumentHandle`, signed-request checks, timeout |
-| `blue-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
-| `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Blue Wallet |
+| `green-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
+| `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Green Wallet |
 
 How they connect:
 
@@ -96,10 +96,10 @@ Branding is generic: card art is generated, showing the network name as text plu
 
 ## Scenarios
 
-| # | Blue Wallet | Orange Wallet | What it shows |
+| # | Green Wallet | Orange Wallet | What it shows |
 |---|---|---|---|
 | 1 | Mastercard ...4444 | none | Baseline flow end to end |
-| 2 | Mastercard ...4444, Visa ...1111 | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection |
+| 2 | Mastercard ...4444, Visa ...1111 | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
 | 3 | Mastercard ...4444 | Visa ...1111 | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
 | 4 | none | none | No matching card, fallback 4a |
 
@@ -123,14 +123,13 @@ A drawer on the shop page, loaded as an iframe from `dcpm-lab.loft70.net` and la
 ## Build plan
 
 1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates).
-2. Polyfill, sheet and state machine; Blue Wallet with simulated signing; scenario 1 end to end.
+2. Polyfill, sheet and state machine; Green Wallet with simulated signing; scenario 1 end to end.
 3. Real cryptography end to end and shop server completion.
 4. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync.
 5. Scenario 4 with fallback 4a.
 6. Inspector.
 7. Lab controls (authentication mode, error toggles).
 
-## Open questions
+## Deferred
 
-- Scenario 2: keep the price fixed, or apply a network-based price change to show the `updateWith` UX (highlighted total, Pay briefly disabled)?
-- Later: mobile form factor, cross-device wallet flow, fallbacks 4b and 4c.
+- Mobile form factor, cross-device wallet flow, fallbacks 4b and 4c.
