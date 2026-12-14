@@ -43,7 +43,7 @@ How they connect:
 ## Hosting
 
 - One Cloudflare Worker serving static assets and a few endpoints, routing by `Host` header.
-- Each hostname is attached as a Workers Custom Domain. `loft70.net` is a full-setup Cloudflare zone. Universal SSL covers only one subdomain level, but per the Workers Custom Domains docs, each Custom Domain gets its own generated certificate, including multi-level hostnames such as `shop.dcpm-lab.loft70.net`, with no Advanced Certificate Manager subscription needed. Plain Workers Routes would not get this, so Custom Domains are required. To be confirmed on the first deploy.
+- Each hostname is attached as a Workers Custom Domain. `loft70.net` is a full-setup Cloudflare zone. Universal SSL covers only one subdomain level, but per the Workers Custom Domains docs, each Custom Domain gets its own generated certificate, including multi-level hostnames such as `shop.dcpm-lab.loft70.net`, with no Advanced Certificate Manager subscription needed. Plain Workers Routes would not get this, so Custom Domains are required. Confirmed on the first deploy (2026-12-14): each hostname serves a valid certificate naming it.
 - A Durable Object stores orders and single-use nonces.
 - Worker secrets: merchant request-signing key, demo issuer key.
 - Stack: TypeScript, Vite multi-page build, Hono for routing, `jose` for JWS and JWE in both Worker and browser.
@@ -122,7 +122,7 @@ A drawer on the shop page, loaded as an iframe from `dcpm-lab.loft70.net` and la
 
 ## Build plan
 
-1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates).
+1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates). Done.
 2. Polyfill, sheet and state machine; Green Wallet with simulated signing; scenario 1 end to end.
 3. Real cryptography end to end and shop server completion.
 4. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync.
