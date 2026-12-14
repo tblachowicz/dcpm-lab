@@ -1,3 +1,3 @@
 [submodule "dcpm"]
-	path = dcpm
+	path = digital-credential-payment-method
 	url = https://github.com/w3c/digital-credential-payment-method.git
