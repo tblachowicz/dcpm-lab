@@ -51,6 +51,35 @@ async function frameAt(page, match) {
 	throw new Error(`No frame for ${match}`);
 }
 
+/** The inspector's rows on the lab stage, in order. */
+async function inspectorSteps(page) {
+	return page.$$eval(".inspector .row", (rows) => rows.map((r) => r.dataset.step));
+}
+
+/** The steps a paying checkout reports, with one methodchange/update pair per card tapped. */
+function payingSteps(taps) {
+	return [
+		"pr.created",
+		"sheet.opened",
+		...taps.flatMap(() => ["methodchange", "update"]),
+		"authorize",
+		"sign",
+		"signed",
+		"respond",
+		"validated",
+		"invoke",
+		"wallet.verified",
+		"wallet.approved",
+		"wallet.presented",
+		"wallet.response",
+		"accept",
+		"complete",
+		"server.verified",
+		"server.result",
+		"completed",
+	];
+}
+
 /** Waits for finite animations (sheets sliding in) to finish, so clicks land where things end up. */
 async function settled(frame) {
 	await frame.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
@@ -101,6 +130,8 @@ async function run(id, page) {
 		if (result !== "Checkout cancelled.") fail(`unexpected result: ${result}`);
 		if (!log.some((e) => e.title === "show() rejected: AbortError")) fail("show() did not reject with AbortError");
 		cancelled[id] = log;
+		const steps = await inspectorSteps(page);
+		if (steps.join() !== "pr.created,sheet.opened,rejected") fail(`inspector shows ${steps.join(" -> ")}`);
 		return;
 	}
 
@@ -147,6 +178,35 @@ async function run(id, page) {
 	const disclosed = outcome.disclosed ?? {};
 	if (outcome.status !== "paid" || failedChecks.length) fail(`verification failed: [${failedChecks.join(", ")}]`);
 	if (disclosed.network !== paying.network || disclosed.last4 !== paying.last4 || "art" in disclosed) fail(`disclosed ${JSON.stringify(disclosed)}`);
+
+	// The inspector: every step, in order, filed under the right lanes.
+	await page.waitForFunction(() => document.querySelector('.inspector .row[data-step="completed"]'), { timeout: 5_000 }).catch(() => {});
+	const steps = await inspectorSteps(page);
+	const expected = payingSteps(scenario.taps);
+	if (steps.join() !== expected.join()) fail(`inspector shows ${steps.join(" -> ")}\n  expected ${expected.join(" -> ")}`);
+	const walletLane = await page.$eval('.inspector [data-lane="wallet"]', (el) => el.textContent);
+	const walletName = paying.wallet === "green-wallet" ? "Green Wallet" : "Orange Wallet";
+	if (walletLane !== walletName) fail(`inspector's wallet lane is "${walletLane}", expected ${walletName}`);
+	await page.click('.inspector .row[data-step="server.verified"]');
+	const verifiedDetails = await page.$eval(".inspector .details", (el) => el.textContent);
+	if (!verifiedDetails.includes(`network: ${paying.network}`) || !verifiedDetails.includes(`last4: ${paying.last4}`) || !verifiedDetails.includes("Key binding JWT")) {
+		fail("inspector does not show the server's decoded presentation");
+	}
+	await page.click('.inspector .row[data-step="wallet.presented"]');
+	if (!(await page.$eval(".inspector .details", (el) => el.textContent)).includes("Claims kept back: art")) fail("inspector does not show the claim kept back");
+	await shot("inspector");
+
+	// A page can only report its own lanes: the shop cannot speak for the wallet or the browser.
+	if (id === "1") {
+		const before = (await inspectorSteps(page)).length;
+		await shop.evaluate(() => {
+			const lab = location.origin.replace("//shop.", "//");
+			window.top.postMessage({ type: "dcpm:trace", step: "wallet.presented", data: { presentation: "forged" } }, lab);
+			window.top.postMessage({ type: "dcpm:trace", step: "sheet.opened", data: {} }, lab);
+		});
+		await new Promise((r) => setTimeout(r, 500));
+		if ((await inspectorSteps(page)).length !== before) fail("the inspector filed steps the shop reported for another party");
+	}
 }
 
 const page = await browser.newPage();

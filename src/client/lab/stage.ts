@@ -5,6 +5,7 @@ import { PHONE_VIEWPORT, PLATFORMS, platformFrom, type Platform } from "../../sh
 import type { SetCards, SyncReply } from "../../shared/protocol.ts";
 import { originFor, type Site } from "../../shared/sites.ts";
 import { DEFAULT_SCENARIO, NETWORK_NAMES, SCENARIOS, scenarioFrom, WALLET_SITES, WALLETS, type ScenarioId, type WalletSite } from "../../shared/wallets.ts";
+import { startInspector } from "./inspector.ts";
 import "./stage.css";
 
 const BEZEL = 12;
@@ -25,6 +26,7 @@ const scenarioChoices = document.querySelector<HTMLElement>(".scenarios")!;
 const scenarioInfo = document.querySelector<HTMLElement>(".scenario-info")!;
 const preparing = document.querySelector<HTMLElement>(".preparing")!;
 const syncFrames = document.querySelector<HTMLElement>(".sync-frames")!;
+const inspector = startInspector(document.querySelector<HTMLElement>(".inspector")!);
 
 let platform = platformFrom(new URLSearchParams(location.search).get("platform"));
 let scenario: ScenarioId = scenarioFrom(new URLSearchParams(location.search).get("scenario")) ?? scenarioFrom(localStorage.getItem(SCENARIO_KEY)) ?? DEFAULT_SCENARIO;
@@ -36,6 +38,7 @@ function load(): void {
 	// Pass the shop's URL on, so a link into the stage can open another page in the tab.
 	const tab = new URLSearchParams(location.search).get("url");
 	if (tab) url.searchParams.set("url", tab);
+	inspector.clear();
 	screen.src = url.href;
 	device.dataset.platform = platform;
 	for (const button of choices.querySelectorAll<HTMLButtonElement>("button")) {
@@ -151,7 +154,9 @@ function fit(): void {
 	}
 	const width = PHONE_VIEWPORT.width + 2 * BEZEL;
 	const height = PHONE_VIEWPORT.height + 2 * BEZEL;
-	const scale = Math.min(1, (innerHeight - 32) / height, (innerWidth - 360) / width);
+	// Room left beside the panel (300px), the inspector (440px, or below the phone on a smaller window) and the gaps.
+	const beside = innerWidth >= 1150 ? 300 + 440 + 2 * 32 + 48 : 300 + 40 + 48;
+	const scale = Math.min(1, (innerHeight - 32) / height, (innerWidth - beside) / width);
 	wrap.style.setProperty("--scale", String(Math.max(0.5, scale)));
 }
 

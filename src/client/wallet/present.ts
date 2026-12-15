@@ -6,7 +6,8 @@ import { CompactEncrypt, importJWK } from "jose";
 import { cardArtSvg } from "../../shared/card-art.ts";
 import type { Amount } from "../../shared/checkout.ts";
 import type { PresentRequest, WalletToBrowser } from "../../shared/protocol.ts";
-import { presentSdJwt } from "../../shared/sd-jwt.ts";
+import { decodeDisclosure, presentSdJwt, splitSdJwt } from "../../shared/sd-jwt.ts";
+import { trace } from "../trace.ts";
 import { originFor } from "../../shared/sites.ts";
 import { NETWORK_NAMES, type Card } from "../../shared/wallets.ts";
 import { credentialFor, type HeldCredential } from "./credentials.ts";
@@ -41,21 +42,35 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		verified = await verifyRequest(present);
 	} catch (e) {
 		const reason = e instanceof RequestRejected ? e.message : "The request could not be read.";
+		trace("wallet.rejected", { reason });
 		await showRejected(reason);
 		return reply({ type: "result", outcome: "credential", data: { error: "invalid_request", error_description: reason } });
 	}
+
+	trace("wallet.verified", {
+		merchantHost: verified.merchantHost,
+		clientId: verified.clientId,
+		origin: present.origin,
+		amount: verified.amount,
+		claims: verified.claims.map((p) => p.join(".")),
+	});
 
 	// Normally provisioned when the scenario is set up; fetched here if missing.
 	const heldPromise = credentialFor(card);
 	heldPromise.catch(() => {});
 	const approved = await showApproval(verified, card, present.origin);
-	if (!approved) return reply({ type: "result", outcome: "cancelled" });
+	if (!approved) {
+		trace("wallet.cancelled");
+		return reply({ type: "result", outcome: "cancelled" });
+	}
+	trace("wallet.approved", { card: `${NETWORK_NAMES[card.network]} •••• ${card.last4}` });
 	let response: string;
 	try {
 		response = await buildResponse(verified, await heldPromise, present.origin);
 	} catch (e) {
 		return reply({ type: "result", outcome: "error", error: { name: "NotAllowedError", message: `The wallet could not present the card: ${(e as Error).message}` } });
 	}
+	trace("wallet.response", { response });
 	reply({ type: "result", outcome: "credential", data: { response } });
 }
 
@@ -73,6 +88,9 @@ async function buildResponse(request: VerifiedRequest, held: HeldCredential, ori
 		{ nonce: request.nonce, audience: `origin:${origin}`, transactionData: request.transactionData },
 		held.deviceKey,
 	);
+	const shared = request.claims.map((path) => path[0]!);
+	const keptBack = splitSdJwt(held.credential).disclosures.map((d) => decodeDisclosure(d).name).filter((name) => !shared.includes(name));
+	trace("wallet.presented", { presentation, keptBack });
 	const payload = { vp_token: { [request.queryId]: [presentation] } };
 	const key = await importJWK(request.encryptionKey, "ECDH-ES");
 	return new CompactEncrypt(new TextEncoder().encode(JSON.stringify(payload)))

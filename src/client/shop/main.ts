@@ -3,6 +3,7 @@
 import { installPolyfill } from "../browser/polyfill.ts";
 import { CART, CREDENTIAL_QUERY } from "../../shared/checkout.ts";
 import { originFor } from "../../shared/sites.ts";
+import { tracedPost, withoutLab } from "./lab-trace.ts";
 import "./shop.css";
 
 // Lab plumbing, not merchant code: the shop runs in the emulated phone's browser tab.
@@ -30,7 +31,8 @@ function note(title: string, detail?: unknown): void {
 }
 
 async function postJson(path: string, body: unknown): Promise<Response> {
-	return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+	// A plain JSON POST; the lab's wrapper also reports it to the inspector.
+	return tracedPost(path, body);
 }
 
 buy.addEventListener("click", async () => {
@@ -79,7 +81,7 @@ buy.addEventListener("click", async () => {
 		note("show() resolved: PaymentResponse", response.toJSON());
 		const { orderId } = await orderPromise;
 		const completion = await postJson("/api/complete", { orderId, response: { protocol: response.details.protocol, data: response.details.data } });
-		const outcome = await completion.json();
+		const outcome = withoutLab(await completion.json());
 		note("server: /api/complete", outcome);
 		await response.complete(completion.ok ? "success" : "fail");
 		showResult(completion.ok, completion.ok ? `Paid ${formatTotal()}. Thank you!` : "Payment could not be completed.");

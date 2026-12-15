@@ -14,6 +14,7 @@ import type {
 	SheetToPage,
 } from "../../shared/protocol.ts";
 import { originFor } from "../../shared/sites.ts";
+import { trace } from "../trace.ts";
 import { checkCredentialQuery } from "./instruments.ts";
 
 interface PaymentMethodData {
@@ -186,6 +187,7 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 			return Promise.reject(new DOMException("Open the shop in the dcpm-lab phone to pay.", "NotSupportedError"));
 		}
 		this.#state = "interactive";
+		trace("pr.created", { credentialQuery: this.#credentialQuery, details: this.#details });
 		return new Promise((resolve, reject) => {
 			this.#settle = { resolve, reject };
 			this.#openSheet();
@@ -226,6 +228,7 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 						details = null;
 					}
 				}
+				trace("update", { details });
 				this.#send({ type: "update", details });
 				break;
 			}
@@ -234,18 +237,26 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 				if (!outcome) {
 					this.#send({ type: "authorize-dispatched", outcome: "none" });
 				} else if (outcome.kind === "decline") {
+					trace("declined", { reason: outcome.reason });
 					this.#send({ type: "authorize-dispatched", outcome: "decline", reason: outcome.reason });
 				} else {
 					this.#send({ type: "authorize-dispatched", outcome: "respond", instrumentHandle: outcome.instrumentHandle });
 					outcome.promise.then(
-						(value) => this.#send({ type: "signed-request", ok: true, value: JSON.parse(JSON.stringify(value)) }),
-						() => this.#send({ type: "signed-request", ok: false }),
+						(value) => {
+							trace("respond", { signedRequest: value, instrumentHandle: outcome.instrumentHandle });
+							this.#send({ type: "signed-request", ok: true, value: JSON.parse(JSON.stringify(value)) });
+						},
+						() => {
+							trace("respond", { rejected: true, instrumentHandle: outcome.instrumentHandle });
+							this.#send({ type: "signed-request", ok: false });
+						},
 					);
 				}
 				break;
 			}
 			case "accept": {
 				const response = new PaymentResponse(this.id, message.methodName, message.details, (result) => {
+					trace("completed", { result });
 					this.#send({ type: "complete", result });
 					return new Promise<void>((resolve) => (this.#closed = resolve));
 				});

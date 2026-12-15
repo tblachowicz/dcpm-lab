@@ -114,7 +114,7 @@ Branding is generic: card art is generated, showing the network name as text plu
 
 Fallback 4a follows the spec's "No matching instrument behavior" literally, and adds nothing to it. DCPM is the only method in the `PaymentRequest`, so the method still appears and its sheet is still presented, showing no available instruments. The user can only cancel: the sheet has no Pay button, and Cancel rejects `show()` with an `AbortError`, exactly as for a user who had matching instruments but declined. The sheet uses the opportunity the spec's note describes, explaining why no instrument is available (the merchant accepts payment cards the user doesn't hold yet) and how to add one to a wallet; the spec gives no wording, so the text follows the note. How cards are added is out of scope, so the sheet offers no way to do it. The shop shows "Checkout cancelled." as for any cancellation.
 
-Spec gap surfaced in the inspector: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInstrument()`, which could reveal that the user has no matching card. The stand-in answers it the same way as `canMakePayment()`.
+Spec gap: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInstrument()`, which could reveal that the user has no matching card. The stand-in answers it the same way as `canMakePayment()`. The lab shop calls neither, so the inspector does not show them.
 
 ## Lab controls
 
@@ -123,11 +123,18 @@ Spec gap surfaced in the inspector: the spec defines `canMakePayment()` behaviou
 
 ## Inspector
 
-A panel on the lab stage, beside the phone, labelled as lab tooling, not part of the merchant. Every origin posts trace events to it with `postMessage`, and it checks each sender's origin. It shows:
+A panel on the lab stage, to the right of the phone, labelled as lab tooling, not part of the merchant. It shows:
 
-- a live four-lane sequence diagram (shop page, browser, wallet, shop server);
-- decoded payloads (request JWS, `transaction_data`, KB-JWT, response);
-- for each step, which data the merchant can see, which stays in the browser, and which stays in the wallet.
+- a live four-lane sequence diagram, lanes left to right: shop server, shop page, browser, wallet (the wallet lane takes the name and colour of the wallet that reported);
+- decoded payloads (request JWS, `transaction_data`, issuer-signed JWT, disclosures, KB-JWT, JWE header), decoded from the actual messages;
+- for each step, what the merchant learns, what stays in the browser, and what stays in the wallet, with the spec section the step follows.
+
+How it gets its data:
+
+- Each party reports its own steps (`src/shared/trace.ts`, `src/client/trace.ts`) with `postMessage` to the top frame, the lab origin. Reporting is lab tooling and never affects the payment.
+- The inspector files a step only under a lane the sender's origin owns: the browser origin for the browser lane, a wallet origin for the wallet lane, the shop origin for the shop page lane and the shop server lane. A page cannot report for another party; `npm run e2e` checks that steps the shop posts for the wallet or browser lanes are ignored.
+- The shop server's lane is relayed by the shop page, its only channel to the browser (`src/client/shop/lab-trace.ts`). For the server's verification step, `/api/complete` adds a `lab` field with the decrypted presentation, which the merchant holds anyway; the merchant console hides that field.
+- Each new checkout (`show()`) starts a fresh trace; so does choosing a scenario or platform.
 
 ## Build plan
 
@@ -137,7 +144,7 @@ A panel on the lab stage, beside the phone, labelled as lab tooling, not part of
 4. Phone emulation: lab stage with the phone, Chrome-on-Android browser stand-in with the sheet as a bottom sheet beside the tab, wallet as a system prompt, mobile shop page, iOS placeholder.
 5. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync. Done; `npm run e2e` runs all four scenarios, checking the cards listed, a new `instrumentHandle` per selection, an unchanged total, which wallet receives the request, and (scenario 4) the empty sheet and `AbortError`.
 6. Scenario 4 with fallback 4a. Done, as the spec defines it; `npm run e2e` checks the empty sheet (no instruments, no Pay), the `AbortError`, and that the merchant console shows exactly the same events as for a user who has a card and cancels (case `1c`).
-7. Inspector.
+7. Inspector. Done; `npm run e2e` checks the exact sequence of steps for every case, the wallet lane's name, the server's decoded presentation and the claim kept back, and that the inspector ignores steps a page reports for another party.
 8. Lab controls (authentication mode, error toggles).
 
 ## Deferred

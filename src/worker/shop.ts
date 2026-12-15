@@ -151,9 +151,11 @@ async function complete(shopOrigin: string, body: Record<string, unknown>, deps:
 		throw e;
 	}
 	const { checks, disclosed, undisclosed } = verified;
-	if (!verified.ok) return json({ error: "checks_failed", checks }, 400);
+	// For the lab inspector only: the decrypted presentation, which the merchant holds anyway.
+	const lab = { presentation };
+	if (!verified.ok) return json({ error: "checks_failed", checks, lab }, 400);
 
 	const outcome = await stub.markPaid(verified.nonce!);
-	if (outcome !== "paid") return json({ error: outcome }, 409);
-	return json({ status: "paid", amount: order.total, disclosed, undisclosed, checks });
+	if (outcome !== "paid") return json({ error: outcome, lab }, 409);
+	return json({ status: "paid", amount: order.total, disclosed, undisclosed, checks, lab });
 }

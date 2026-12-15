@@ -18,6 +18,7 @@ import type { Platform } from "../../shared/platforms.ts";
 import { originFor } from "../../shared/sites.ts";
 import { WALLETS, type InstrumentRecord } from "../../shared/wallets.ts";
 import { matchingQueryId, matchingRecords, metadataFor } from "./instruments.ts";
+import { trace } from "../trace.ts";
 import { validateSignedRequest } from "./validate.ts";
 
 /** Spec: finite, at most 30 seconds, not observable by the merchant. */
@@ -76,6 +77,10 @@ function onOpen(event: MessageEvent<OpenSheet>): void {
 		message: null,
 	};
 	port.onmessage = (e: MessageEvent<PageToSheet>) => onPageMessage(e.data);
+	trace("sheet.opened", {
+		merchantOrigin: session.merchantOrigin,
+		instruments: session.instruments.map((r) => ({ displayName: r.displayName, wallet: WALLETS[r.wallet].name })),
+	});
 	render();
 	host.root.querySelector<HTMLElement>(".sheet")?.focus();
 }
@@ -125,15 +130,13 @@ async function selectInstrument(instrument: InstrumentRecord): Promise<void> {
 	s.selected = { handle, instrument };
 	setState("AWAITING_PRICE_UPDATE");
 	const metadata = metadataFor(instrument);
-	send({
-		type: "methodchange",
-		methodName: PAYMENT_METHOD,
-		methodDetails: {
-			type: matchingQueryId(instrument, s.credentialQuery)!,
-			instrumentHandle: handle,
-			...(metadata ? { metadata } : {}),
-		},
-	});
+	const methodDetails = {
+		type: matchingQueryId(instrument, s.credentialQuery)!,
+		instrumentHandle: handle,
+		...(metadata ? { metadata } : {}),
+	};
+	trace("methodchange", { methodDetails, card: instrument.displayName, wallet: WALLETS[instrument.wallet].name, instrumentId: instrument.instrumentId });
+	send({ type: "methodchange", methodName: PAYMENT_METHOD, methodDetails });
 	const update = await next("update");
 	if (update === "timeout" || s.selected?.handle !== handle) return;
 	if (update.details) s.details = update.details;
@@ -143,6 +146,7 @@ async function selectInstrument(instrument: InstrumentRecord): Promise<void> {
 const returnToReady = (text: string) => setState("READY", { text, kind: "error" });
 
 function fail(error: SerializedError): void {
+	trace("rejected", { error });
 	send({ type: "reject", error });
 	close();
 }
@@ -153,6 +157,7 @@ async function authorize(): Promise<void> {
 	if (!s || s.state !== "READY" || !s.selected) return;
 	const total: Amount = { ...s.details.total.amount };
 	setState("AUTHORIZING");
+	trace("authorize", { total });
 	send({ type: "authorize", total });
 
 	const dispatched = await next("authorize-dispatched");
@@ -175,16 +180,19 @@ async function authorize(): Promise<void> {
 		return fail({ name: "TypeError", message: "The merchant's response is not a signed request." });
 	}
 	const validation = validateSignedRequest(signedRequest, s.credentialQuery, total);
+	trace("validated", { ok: validation.ok, error: validation.ok ? undefined : validation.error, protocol: signedRequest.protocol, total });
 	if (!validation.ok) return fail(validation.error);
 
 	setState("AUTHENTICATING");
-	const result = await invokeWallet({
+	const present: PresentRequest = {
 		type: "dcpm:present",
 		request: signedRequest,
 		origin: s.merchantOrigin,
 		total,
 		instrumentId: selection.instrument.instrumentId,
-	}, selection.instrument);
+	};
+	trace("invoke", { wallet: WALLETS[selection.instrument.wallet].name, origin: present.origin, total, instrumentId: present.instrumentId });
+	const result = await invokeWallet(present, selection.instrument);
 	if (session !== s) return;
 
 	if (result.outcome === "cancelled") return returnToReady(`Payment cancelled in ${WALLETS[selection.instrument.wallet].name}. Choose Pay to try again.`);
@@ -194,7 +202,9 @@ async function authorize(): Promise<void> {
 	if (error !== undefined) return fail({ name: "OperationError", message: "The wallet could not complete the payment." });
 
 	setState("PROCESSING");
-	send({ type: "accept", methodName: PAYMENT_METHOD, details: { protocol: signedRequest.protocol, data: result.data } });
+	const details = { protocol: signedRequest.protocol, data: result.data };
+	trace("accept", { methodName: PAYMENT_METHOD, details });
+	send({ type: "accept", methodName: PAYMENT_METHOD, details });
 }
 
 /** Stands in for the Digital Credentials API call, constrained to the chosen instrument. */
