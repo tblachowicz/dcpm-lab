@@ -51,6 +51,22 @@ async function frameAt(page, match) {
 	throw new Error(`No frame for ${match}`);
 }
 
+/**
+ * Like frameAt, but waits until the frame shows `selector`, looking the frame
+ * up again on each try: a frame found early may still hold its initial document.
+ */
+async function frameWith(page, match, selector) {
+	const deadline = Date.now() + 15_000;
+	while (Date.now() < deadline) {
+		for (const frame of page.frames()) {
+			const url = URL.parse(frame.url());
+			if (url && match(url) && (await frame.$(selector).catch(() => null))) return frame;
+		}
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	throw new Error(`No frame for ${match} showing ${selector}`);
+}
+
 /** Waits for finite animations (sheets sliding in) to finish, so clicks land where things end up. */
 async function settled(frame) {
 	await frame.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
@@ -94,9 +110,8 @@ async function run(id, page) {
 		}
 		await phone.click(`[data-key="${scenario.leave}"]`);
 		if (scenario.leave.startsWith("add-")) {
-			const app = await frameAt(page, (u) => u.searchParams.get("app") === "1");
+			const app = await frameWith(page, (u) => u.searchParams.get("app") === "1", ".back");
 			if (!new URL(app.url()).hostname.startsWith(`${scenario.leave.slice(4)}.`)) fail(`opened ${app.url()}`);
-			await app.waitForSelector(".back");
 			await settled(phone);
 			await shot("wallet-app");
 			await app.click(".back");
