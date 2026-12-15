@@ -1,5 +1,6 @@
-// Wallets, their cards, and the scenarios that decide which cards each holds.
-import { PAYMENT_CARD_VCT } from "./checkout.ts";
+// Wallets, their instruments (cards and bank accounts), and the scenarios that
+// decide which instruments each holds.
+import { BANK_ACCOUNT_VCT, PAYMENT_CARD_VCT, type CheckoutMode } from "./checkout.ts";
 
 export type WalletSite = "green-wallet" | "orange-wallet";
 
@@ -16,56 +17,104 @@ export const WALLETS: Record<WalletSite, WalletInfo> = {
 };
 
 export type Network = "mastercard" | "visa";
+export type AccountType = "checking" | "savings";
 
 export interface Card {
+	kind: "card";
 	/** Wallet-scoped instrument id. Never shown to the merchant. */
 	id: string;
 	network: Network;
 	last4: string;
 }
 
+export interface BankAccount {
+	kind: "bank";
+	/** Wallet-scoped instrument id. Never shown to the merchant. */
+	id: string;
+	bank: string;
+	accountType: AccountType;
+	last4: string;
+}
+
+export type Instrument = Card | BankAccount;
+
+/** What the sheet and wallet draw: the instrument without its id. */
+export type InstrumentArt = Omit<Card, "id"> | Omit<BankAccount, "id">;
+
 export const NETWORK_NAMES: Record<Network, string> = { mastercard: "Mastercard", visa: "Visa" };
+export const ACCOUNT_TYPE_NAMES: Record<AccountType, string> = { checking: "Checking", savings: "Savings" };
 
-const MASTERCARD: Card = { id: "card-mc-4444", network: "mastercard", last4: "4444" };
-const VISA: Card = { id: "card-visa-1111", network: "visa", last4: "1111" };
+/** "Mastercard •••• 4444", "Lab Bank Checking •••• 6789". */
+export function instrumentName(i: InstrumentArt): string {
+	return i.kind === "card" ? `${NETWORK_NAMES[i.network]} •••• ${i.last4}` : `${i.bank} ${ACCOUNT_TYPE_NAMES[i.accountType]} •••• ${i.last4}`;
+}
 
-/** Every card in the lab. The demo issuer issues credentials for these only. */
-export const CARDS: readonly Card[] = [MASTERCARD, VISA];
+/** The credential type that backs each kind of instrument. */
+export const VCT_FOR_KIND: Record<Instrument["kind"], string> = { card: PAYMENT_CARD_VCT, bank: BANK_ACCOUNT_VCT };
 
-export type ScenarioId = "1" | "2" | "3" | "4";
+const MASTERCARD: Card = { kind: "card", id: "card-mc-4444", network: "mastercard", last4: "4444" };
+const VISA: Card = { kind: "card", id: "card-visa-1111", network: "visa", last4: "1111" };
+const CHECKING: BankAccount = { kind: "bank", id: "bank-chk-6789", bank: "Lab Bank", accountType: "checking", last4: "6789" };
+
+/** Every instrument in the lab. The demo issuer issues credentials for these only. */
+export const INSTRUMENTS: readonly Instrument[] = [MASTERCARD, VISA, CHECKING];
+
+export type ScenarioId = "1" | "2" | "3" | "4" | "5a" | "5b";
 
 export interface Scenario {
 	id: ScenarioId;
 	title: string;
 	/** What the scenario shows (DESIGN.md, "Scenarios"). */
 	shows: string;
-	cards: Record<WalletSite, Card[]>;
+	instruments: Record<WalletSite, Instrument[]>;
+	/** How the shop offers checkout. */
+	checkout: CheckoutMode;
 }
+
+const CARD_AND_ACCOUNT_PRICE = "Cards are $2.00 cheaper: picking the card applies a Card Discount through paymentmethodchange, so the total drops from $22.50 to $20.50; the bank account pays $22.50.";
 
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
 	"1": {
 		id: "1",
 		title: "One wallet, one card",
 		shows: "The baseline flow, end to end.",
-		cards: { "green-wallet": [MASTERCARD], "orange-wallet": [] },
+		instruments: { "green-wallet": [MASTERCARD], "orange-wallet": [] },
+		checkout: "card",
 	},
 	"2": {
 		id: "2",
 		title: "One wallet, two cards",
 		shows: "Choosing between two cards in one wallet. Each selection gets a new instrumentHandle; the price stays the same whichever card is chosen.",
-		cards: { "green-wallet": [MASTERCARD, VISA], "orange-wallet": [] },
+		instruments: { "green-wallet": [MASTERCARD, VISA], "orange-wallet": [] },
+		checkout: "card",
 	},
 	"3": {
 		id: "3",
 		title: "Two wallets, one card each",
 		shows: "One sheet lists cards from two wallets, each labelled with its wallet. The request goes only to the chosen wallet, which shows its own approval screen.",
-		cards: { "green-wallet": [MASTERCARD], "orange-wallet": [VISA] },
+		instruments: { "green-wallet": [MASTERCARD], "orange-wallet": [VISA] },
+		checkout: "card",
 	},
 	"4": {
 		id: "4",
 		title: "No cards",
 		shows: "No matching card. As the spec requires, the sheet still appears, showing no cards; the user can only cancel, which rejects show() with AbortError, exactly as for a user who has cards and cancels. The sheet explains why and how to add a card.",
-		cards: { "green-wallet": [], "orange-wallet": [] },
+		instruments: { "green-wallet": [], "orange-wallet": [] },
+		checkout: "card",
+	},
+	"5a": {
+		id: "5a",
+		title: "Card and bank account, one button",
+		shows: `One Buy now button. The credentialQuery holds a card query and a bank query, as in the spec's example, so the sheet lists both instruments and paymentmethodchange tells the shop which query the choice matched. ${CARD_AND_ACCOUNT_PRICE}`,
+		instruments: { "green-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
+		checkout: "one-button",
+	},
+	"5b": {
+		id: "5b",
+		title: "Card and bank account, two buttons",
+		shows: `Buy with card and Buy with account. Each button's credentialQuery holds only its own query, so the sheet lists only that instrument. ${CARD_AND_ACCOUNT_PRICE}`,
+		instruments: { "green-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
+		checkout: "two-buttons",
 	},
 };
 
@@ -87,25 +136,33 @@ export interface InstrumentRecord {
 	format: "dc+sd-jwt";
 	type: string;
 	displayName: string;
-	art: { network: Network; last4: string };
-	attributes: { network: Network; instrumentCategory: "card" };
+	art: InstrumentArt;
+	attributes: { instrumentCategory: "card"; network: Network } | { instrumentCategory: "bank-transfer"; accountType: AccountType };
 }
 
-export function instrumentRecord(wallet: WalletSite, card: Card): InstrumentRecord {
+export function artOf(instrument: Instrument): InstrumentArt {
+	const { id: _id, ...art } = instrument;
+	return art;
+}
+
+export function instrumentRecord(wallet: WalletSite, instrument: Instrument): InstrumentRecord {
 	return {
 		wallet,
-		instrumentId: card.id,
+		instrumentId: instrument.id,
 		format: "dc+sd-jwt",
-		type: PAYMENT_CARD_VCT,
-		displayName: `${NETWORK_NAMES[card.network]} •••• ${card.last4}`,
-		art: { network: card.network, last4: card.last4 },
-		attributes: { network: card.network, instrumentCategory: "card" },
+		type: VCT_FOR_KIND[instrument.kind],
+		displayName: instrumentName(instrument),
+		art: artOf(instrument),
+		attributes:
+			instrument.kind === "card"
+				? { instrumentCategory: "card", network: instrument.network }
+				: { instrumentCategory: "bank-transfer", accountType: instrument.accountType },
 	};
 }
 
 export function scenarioRecords(id: ScenarioId): InstrumentRecord[] {
 	const scenario = SCENARIOS[id];
-	return (Object.keys(scenario.cards) as WalletSite[]).flatMap((wallet) =>
-		scenario.cards[wallet].map((card) => instrumentRecord(wallet, card)),
+	return (Object.keys(scenario.instruments) as WalletSite[]).flatMap((wallet) =>
+		scenario.instruments[wallet].map((instrument) => instrumentRecord(wallet, instrument)),
 	);
 }

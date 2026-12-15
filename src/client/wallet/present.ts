@@ -1,17 +1,17 @@
-// The wallet's ceremony: invoked by the browser for one chosen card, it checks
+// The wallet's ceremony: invoked by the browser for one chosen instrument (card or bank account), it checks
 // the merchant's signed request, shows the payment, authenticates the user,
 // and returns a response encrypted to the merchant. Drawn as the phone's
 // system prompt (Android: a bottom sheet, then a fingerprint prompt).
 import { CompactEncrypt, importJWK } from "jose";
-import { cardArtSvg } from "../../shared/card-art.ts";
+import { instrumentArtSvg } from "../../shared/card-art.ts";
 import type { Amount } from "../../shared/checkout.ts";
 import type { PresentRequest, WalletToBrowser } from "../../shared/protocol.ts";
 import { decodeDisclosure, presentSdJwt, splitSdJwt } from "../../shared/sd-jwt.ts";
 import { trace } from "../trace.ts";
 import { originFor } from "../../shared/sites.ts";
-import { NETWORK_NAMES, type Card } from "../../shared/wallets.ts";
+import { artOf, instrumentName, VCT_FOR_KIND, type Instrument } from "../../shared/wallets.ts";
 import { credentialFor, type HeldCredential } from "./credentials.ts";
-import { cancelReply, thisWallet, trustedBrowserKey, walletCards } from "./store.ts";
+import { cancelReply, thisWallet, trustedBrowserKey, walletInstruments } from "./store.ts";
 import { checkAttestation } from "./ua-attestation.ts";
 import "@fontsource-variable/roboto";
 import "./wallet.css";
@@ -36,12 +36,12 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		port.postMessage(message);
 		port.close();
 	};
-	const card = walletCards().find((c) => c.id === present.instrumentId);
-	if (!card) return reply({ type: "result", outcome: "error", error: { name: "NotAllowedError", message: "Unknown instrument." } });
+	const instrument = walletInstruments().find((i) => i.id === present.instrumentId);
+	if (!instrument) return reply({ type: "result", outcome: "error", error: { name: "NotAllowedError", message: "Unknown instrument." } });
 
 	let verified: VerifiedRequest;
 	try {
-		verified = await verifyRequest(present);
+		verified = await verifyRequest(present, VCT_FOR_KIND[instrument.kind]);
 	} catch (e) {
 		const reason = e instanceof RequestRejected ? e.message : "The request could not be read.";
 		trace("wallet.rejected", { reason });
@@ -58,7 +58,7 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 	});
 
 	// Normally provisioned when the scenario is set up; fetched here if missing.
-	const heldPromise = credentialFor(card);
+	const heldPromise = credentialFor(instrument);
 	heldPromise.catch(() => {});
 	// Spec: the wallet may rely on the browser's authentication only if it can
 	// verify the attestation; otherwise it authenticates the user itself.
@@ -68,7 +68,7 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		browserAuthenticated = check.ok;
 		trace("wallet.attestation", check.ok ? { ok: true, attestation: present.uaAttestation } : { ok: false, reason: check.reason, attestation: present.uaAttestation });
 	}
-	const approved = (await showConsent(verified, card, present.origin, browserAuthenticated)) && (browserAuthenticated || (await showFingerprint(verified, present.origin)));
+	const approved = (await showConsent(verified, instrument, present.origin, browserAuthenticated)) && (browserAuthenticated || (await showFingerprint(verified, present.origin)));
 	if (!approved) {
 		// OpenID4VP lets a wallet report the user declining as an access_denied
 		// error response; by default this wallet cancels the ceremony instead.
@@ -80,18 +80,21 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		trace("wallet.cancelled");
 		return reply({ type: "result", outcome: "cancelled" });
 	}
-	trace("wallet.approved", { card: `${NETWORK_NAMES[card.network]} •••• ${card.last4}`, authenticatedBy: browserAuthenticated ? "browser" : "wallet", browserName: PLATFORMS[platform].browser });
+	trace("wallet.approved", { instrument: instrumentName(instrument), authenticatedBy: browserAuthenticated ? "browser" : "wallet", browserName: PLATFORMS[platform].browser });
 	let response: string;
 	try {
 		response = await buildResponse(verified, await heldPromise, present.origin);
 	} catch (e) {
-		return reply({ type: "result", outcome: "error", error: { name: "NotAllowedError", message: `The wallet could not present the card: ${(e as Error).message}` } });
+		return reply({ type: "result", outcome: "error", error: { name: "NotAllowedError", message: `The wallet could not present the credential: ${(e as Error).message}` } });
 	}
 	trace("wallet.response", { response });
 	reply({ type: "result", outcome: "credential", data: { response } });
 }
 
-const CLAIM_LABELS: Record<string, string> = { network: "Card network", last4: "Last 4 digits of the card number", art: "Card design" };
+const CLAIM_LABELS: Record<Instrument["kind"], Record<string, string>> = {
+	card: { network: "Card network", last4: "Last 4 digits of the card number", art: "Card design" },
+	bank: { bank: "Bank name", account_type: "Account type", last4: "Last 4 digits of the account number", art: "Account design" },
+};
 
 /**
  * The response the merchant decrypts: an SD-JWT VC presentation disclosing
@@ -149,12 +152,12 @@ function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
 }
 
 /** The approval sheet. Unless the browser already authenticated the user, the fingerprint prompt follows. */
-function showConsent(request: VerifiedRequest, card: Card, origin: string, browserAuthenticated: boolean): Promise<boolean> {
-	const shares = request.claims.map(([c]) => `<li>${escapeHtml(CLAIM_LABELS[c!] ?? c!)}</li>`).join("");
+function showConsent(request: VerifiedRequest, instrument: Instrument, origin: string, browserAuthenticated: boolean): Promise<boolean> {
+	const shares = request.claims.map(([c]) => `<li>${escapeHtml(CLAIM_LABELS[instrument.kind][c!] ?? c!)}</li>`).join("");
 	const el = sheet(`
 		<p class="lead">Pay <strong>${escapeHtml(request.merchantHost)}</strong></p>
 		<p class="amount">${escapeHtml(money(request.amount))}</p>
-		<div class="card">${cardArtSvg(card.network, card.last4)}<span>${NETWORK_NAMES[card.network]} •••• ${card.last4}</span></div>
+		<div class="card">${instrumentArtSvg(artOf(instrument))}<span>${escapeHtml(instrumentName(instrument))}</span></div>
 		<div class="shares"><p>Shared with ${escapeHtml(new URL(origin).host)}:</p><ul>${shares}</ul></div>
 		${browserAuthenticated ? `<p class="verified-by">${CHECK_ICON}<span>You verified it's you in ${escapeHtml(PLATFORMS[platform].browser)} when you tapped Pay.</span></p>` : ""}
 		<footer>

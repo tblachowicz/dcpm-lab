@@ -3,9 +3,9 @@
 // hardware and emulated system bars are dropped and the screen fills the window.
 import { PHONE_VIEWPORT, PLATFORMS, platformFrom, type Platform } from "../../shared/platforms.ts";
 import type { SetCards, SyncReply } from "../../shared/protocol.ts";
-import { AUTH_MODES, authModeFrom, FAULTS, faultFrom, SHOP_FAULT_PARAM, type AuthMode, type Fault } from "../../shared/lab-controls.ts";
+import { AUTH_MODES, authModeFrom, FAULTS, faultFrom, SHOP_CHECKOUT_PARAM, SHOP_FAULT_PARAM, type AuthMode, type Fault } from "../../shared/lab-controls.ts";
 import { originFor, type Site } from "../../shared/sites.ts";
-import { DEFAULT_SCENARIO, NETWORK_NAMES, SCENARIOS, scenarioFrom, WALLET_SITES, WALLETS, type ScenarioId, type WalletSite } from "../../shared/wallets.ts";
+import { ACCOUNT_TYPE_NAMES, DEFAULT_SCENARIO, NETWORK_NAMES, SCENARIOS, scenarioFrom, WALLET_SITES, WALLETS, type Instrument, type ScenarioId, type WalletSite } from "../../shared/wallets.ts";
 import { startInspector } from "./inspector.ts";
 import "./stage.css";
 
@@ -50,6 +50,7 @@ function load(): void {
 	// Pass the shop's URL on, so a link into the stage can open another page in the tab.
 	const shopOrigin = originFor("shop", location.origin);
 	const tab = new URL(new URLSearchParams(location.search).get("url") ?? "/", shopOrigin);
+	if (tab.origin === shopOrigin && SCENARIOS[scenario].checkout !== "card") tab.searchParams.set(SHOP_CHECKOUT_PARAM, SCENARIOS[scenario].checkout);
 	if (tab.origin === shopOrigin && SHOP_FAULTS.includes(fault)) tab.searchParams.set(SHOP_FAULT_PARAM, fault);
 	if (tab.href !== `${shopOrigin}/`) url.searchParams.set("url", tab.href);
 	inspector.clear();
@@ -73,8 +74,8 @@ function choose(next: Platform): void {
 	load();
 }
 
-/** Tells one wallet which cards it holds; the wallet then syncs its records to the browser. */
-function setCards(wallet: WalletSite, cardIds: string[]): Promise<void> {
+/** Tells one wallet which instruments it holds; the wallet then syncs its records to the browser. */
+function setInstruments(wallet: WalletSite, instrumentIds: string[]): Promise<void> {
 	const walletOrigin = originFor(wallet, location.origin);
 	const frame = document.createElement("iframe");
 	frame.src = `${walletOrigin}/sync/`;
@@ -94,7 +95,7 @@ function setCards(wallet: WalletSite, cardIds: string[]): Promise<void> {
 					if (e.data.ok) resolve();
 					else reject(new Error(e.data.error));
 				};
-				const message: SetCards = { type: "dcpm:set-cards", cardIds, cancelReply: fault === "access-denied" ? "access_denied" : "cancelled" };
+				const message: SetCards = { type: "dcpm:set-cards", instrumentIds, cancelReply: fault === "access-denied" ? "access_denied" : "cancelled" };
 				frame.contentWindow!.postMessage(message, walletOrigin, [channel.port2]);
 			},
 			{ once: true },
@@ -103,11 +104,14 @@ function setCards(wallet: WalletSite, cardIds: string[]): Promise<void> {
 	});
 }
 
+const shortName = (i: Instrument) =>
+	i.kind === "card" ? `${NETWORK_NAMES[i.network]} ${i.last4}` : `${i.bank} ${ACCOUNT_TYPE_NAMES[i.accountType].toLowerCase()} account ${i.last4}`;
+
 function describeScenario(): void {
 	const s = SCENARIOS[scenario];
 	const holdings = WALLET_SITES.map((w) => {
-		const cards = s.cards[w].map((c) => `${NETWORK_NAMES[c.network]} ${c.last4}`).join(", ");
-		return `<li><strong>${WALLETS[w].name}:</strong> ${cards || "no cards"}</li>`;
+		const held = s.instruments[w].map(shortName).join(", ");
+		return `<li><strong>${WALLETS[w].name}:</strong> ${held || "no cards"}</li>`;
 	}).join("");
 	scenarioInfo.innerHTML = `<p>${s.shows}</p><ul class="holdings">${holdings}</ul>`;
 	for (const button of scenarioChoices.querySelectorAll<HTMLButtonElement>("button")) {
@@ -130,8 +134,8 @@ async function applyScenario(): Promise<void> {
 	preparing.textContent = "Setting up the scenario…";
 	controls().forEach((c) => (c.disabled = true));
 	try {
-		const cards = SCENARIOS[scenario].cards;
-		await Promise.all(WALLET_SITES.map((w) => setCards(w, cards[w].map((c) => c.id))));
+		const held = SCENARIOS[scenario].instruments;
+		await Promise.all(WALLET_SITES.map((w) => setInstruments(w, held[w].map((i) => i.id))));
 		localStorage.setItem(SCENARIO_KEY, scenario);
 		localStorage.setItem(AUTH_KEY, auth);
 		localStorage.setItem(FAULT_KEY, fault);

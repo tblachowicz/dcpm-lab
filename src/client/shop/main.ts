@@ -1,9 +1,9 @@
 // The merchant page. The checkout code follows the spec's own examples, so it
 // reads as a reference integration of the digital-credential-payment method.
 import { installPolyfill } from "../browser/polyfill.ts";
-import { CART, CREDENTIAL_QUERY } from "../../shared/checkout.ts";
+import { CARD_DISCOUNT, CART, CHECKOUT_BUTTONS, cartFor, credentialQueryFor, type Amount, type CheckoutButton } from "../../shared/checkout.ts";
 import { originFor } from "../../shared/sites.ts";
-import { labFault, tracedPost, withoutLab } from "./lab-trace.ts";
+import { labCheckout, labFault, tracedPost, withoutLab } from "./lab-trace.ts";
 import "./shop.css";
 
 // Lab plumbing, not merchant code: the shop runs in the emulated phone's browser tab.
@@ -17,7 +17,9 @@ const fraudDetected = labFault() === "decline";
 
 const log = document.getElementById("log")!;
 const result = document.getElementById("result")!;
-const buy = document.getElementById("buy") as HTMLButtonElement;
+const buttons = document.getElementById("buttons")!;
+// Which checkout buttons the shop shows is set by the lab's scenario.
+const checkout = CHECKOUT_BUTTONS[labCheckout()];
 
 /** The merchant console: only what the merchant page itself can observe. */
 function note(title: string, detail?: unknown): void {
@@ -38,19 +40,21 @@ async function postJson(path: string, body: unknown): Promise<Response> {
 	return tracedPost(path, body);
 }
 
-buy.addEventListener("click", async () => {
+async function buy({ offer, pricing }: CheckoutButton): Promise<void> {
 	result.textContent = "";
 	result.className = "";
-	buy.disabled = true;
+	setBusy(true);
 
 	// Create the order alongside show(), which must run inside the click.
-	const orderPromise = postJson("/api/orders", {}).then((r) => r.json() as Promise<{ orderId: string }>);
+	const orderPromise = postJson("/api/orders", { offer, pricing }).then((r) => r.json() as Promise<{ orderId: string }>);
 
+	// One Credential Query per kind of instrument this button accepts.
+	const credentialQuery = credentialQueryFor(offer);
 	const request = new PaymentRequest(
-		[{ supportedMethods: "digital-credential-payment", data: { credentialQuery: CREDENTIAL_QUERY } }],
+		[{ supportedMethods: "digital-credential-payment", data: { credentialQuery } }],
 		{ total: CART.total, displayItems: CART.items },
 	);
-	note("new PaymentRequest", { supportedMethods: "digital-credential-payment", credentialQuery: CREDENTIAL_QUERY });
+	note("new PaymentRequest", { supportedMethods: "digital-credential-payment", credentialQuery });
 
 	let currentInstrumentHandle: string | null = null;
 
@@ -59,8 +63,10 @@ buy.addEventListener("click", async () => {
 		note("paymentmethodchange", details);
 		// Capture the handle: it binds the authorization to this selection.
 		currentInstrumentHandle = details.instrumentHandle;
-		// The price is the same for every card.
-		event.updateWith({ total: CART.total, displayItems: CART.items });
+		// methodDetails.type is the id of the merchant's own Credential Query
+		// that the instrument matched. With card-discount pricing, cards are cheaper.
+		const cart = cartFor(details.type, pricing);
+		event.updateWith({ total: cart.total, displayItems: cart.items });
 	};
 
 	(request as unknown as { onpaymentauthorize: (event: PaymentAuthorizeEventLike) => void }).onpaymentauthorize = (event) => {
@@ -91,18 +97,36 @@ buy.addEventListener("click", async () => {
 		note("show() resolved: PaymentResponse", response.toJSON());
 		const { orderId } = await orderPromise;
 		const completion = await postJson("/api/complete", { orderId, response: { protocol: response.details.protocol, data: response.details.data } });
-		const outcome = withoutLab(await completion.json());
+		const outcome = withoutLab(await completion.json()) as { amount?: Amount };
 		note("server: /api/complete", outcome);
 		await response.complete(completion.ok ? "success" : "fail");
-		showResult(completion.ok, completion.ok ? `Paid ${formatTotal()}. Thank you!` : "Payment could not be completed.");
+		showResult(completion.ok, completion.ok && outcome.amount ? `Paid ${format(outcome.amount)}. Thank you!` : "Payment could not be completed.");
 	} catch (error) {
 		const e = error as Error;
 		note(`show() rejected: ${e.name}`, { message: e.message });
 		showResult(false, e.name === "AbortError" ? "Checkout cancelled." : `Payment failed (${e.name}).`);
 	} finally {
-		buy.disabled = false;
+		setBusy(false);
 	}
-});
+}
+
+function setBusy(busy: boolean): void {
+	for (const button of buttons.querySelectorAll("button")) button.disabled = busy;
+}
+
+for (const [index, option] of checkout.entries()) {
+	const button = document.createElement("button");
+	button.className = index === 0 ? "buy" : "buy secondary";
+	button.textContent = option.label;
+	button.dataset.offer = option.offer;
+	button.addEventListener("click", () => void buy(option));
+	buttons.append(button);
+}
+// The merchant's pricing: with card-discount, paying by card saves $2.00.
+if (checkout.some((b) => b.pricing === "card-discount")) {
+	const saving = { ...CARD_DISCOUNT.amount, value: CARD_DISCOUNT.amount.value.replace("-", "") };
+	document.getElementById("offer-note")!.textContent = `Pay by card and save ${format(saving)}.`;
+}
 
 interface PaymentAuthorizeEventLike extends Event {
 	readonly total: { currency: string; value: string };
@@ -110,8 +134,7 @@ interface PaymentAuthorizeEventLike extends Event {
 	decline(reason?: string): void;
 }
 
-function formatTotal(): string {
-	const { currency, value } = CART.total.amount;
+function format({ currency, value }: Amount): string {
 	return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(value));
 }
 
@@ -120,5 +143,5 @@ function showResult(ok: boolean, text: string): void {
 	result.className = ok ? "ok" : "fail";
 }
 
-document.getElementById("price")!.textContent = formatTotal();
+document.getElementById("price")!.textContent = format(CART.total.amount);
 document.getElementById("clear")!.addEventListener("click", () => log.replaceChildren());

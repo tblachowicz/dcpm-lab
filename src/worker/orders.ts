@@ -1,19 +1,26 @@
 import { DurableObject } from "cloudflare:workers";
 import type { JWK } from "jose";
-import type { Amount, LineItem } from "../shared/checkout.ts";
+import type { Amount, LineItem, Offer, Pricing, QueryId } from "../shared/checkout.ts";
 
 /** One authorization attempt: a signed request with its own nonce and response key. */
 export interface Attempt {
 	nonce: string;
 	encryptionKey: JWK;
 	transactionData: string[];
+	/** The signed amount, and the Credential Queries it applies to (its credential_ids). */
+	amount: Amount;
+	credentialIds: QueryId[];
 	createdAt: number;
 }
 
 export interface Order {
 	orderId: string;
 	items: LineItem[];
+	/** The total before an instrument is chosen. */
 	total: Amount;
+	/** What this checkout accepts, and how the price depends on the instrument. */
+	offer: Offer;
+	pricing: Pricing;
 	status: "created" | "paid";
 	attempts: Attempt[];
 	usedNonces: string[];

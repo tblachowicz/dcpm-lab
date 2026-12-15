@@ -1,7 +1,6 @@
 // The shop server's checks on an SD-JWT VC presentation with a key binding JWT
 // (RFC 9901 section 7, OpenID4VP Appendix B.3), bound to one authorization attempt.
 import { compactVerify, decodeProtectedHeader, importJWK, type JWK } from "jose";
-import { PAYMENT_CARD_VCT } from "../shared/checkout.ts";
 import {
 	decodeDisclosure,
 	disclosureDigest,
@@ -16,6 +15,8 @@ import {
 export interface Expectations {
 	/** Public key of the issuer the verifier trusts. */
 	issuerKey: JWK;
+	/** The credential type the matched Credential Query asked for. */
+	vct: string;
 	nonce: string;
 	/** `origin:` followed by the shop's origin. */
 	audience: string;
@@ -86,11 +87,11 @@ export async function verifyPresentation(presentation: string, expect: Expectati
 	}
 	if (!parts.kbJwt) throw new MalformedPresentation("The presentation has no key binding JWT.");
 
-	// 1. The credential: signed by the issuer, of the payment-card type, bound to a key.
+	// 1. The credential: signed by the issuer, of the type the query asked for, bound to a key.
 	const credential = await verifyJws(parts.issuerJwt, expect.issuerKey, SD_JWT_VC_TYP);
 	const issuerSignature = credential !== null;
 	const payload = credential ?? {};
-	const credentialType = payload.vct === PAYMENT_CARD_VCT && payload._sd_alg === SD_ALG;
+	const credentialType = payload.vct === expect.vct && payload._sd_alg === SD_ALG;
 
 	// 2. Disclosures: each must match a digest the issuer signed, once.
 	const digests = Array.isArray(payload._sd) ? (payload._sd as unknown[]) : [];

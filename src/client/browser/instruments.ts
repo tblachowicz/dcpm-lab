@@ -2,7 +2,8 @@
 import type { DigitalCredentialMetadata } from "../../shared/protocol.ts";
 import { DEFAULT_SCENARIO, scenarioRecords, WALLET_SITES, type InstrumentRecord, type WalletSite } from "../../shared/wallets.ts";
 
-const RECORDS_KEY = "dcpm-lab:instrument-records";
+// v2: records carry an instrument kind (cards and bank accounts).
+const RECORDS_KEY = "dcpm-lab:instrument-records-v2";
 
 /**
  * Instrument records pre-synchronized from the credential managers (spec:
@@ -60,12 +61,16 @@ export function matchingRecords(credentialQuery: unknown): InstrumentRecord[] {
 // The browser's controlled value sets (spec: "Entropy constraints").
 const NETWORKS = new Set(["mastercard", "visa", "amex", "discover"]);
 const INSTRUMENT_TYPES = new Set(["card", "bank-transfer"]);
+const ACCOUNT_TYPES = new Set(["checking", "savings"]);
 
 /** Spec: "obtain the metadata". Unknown values are dropped, never passed through. */
 export function metadataFor(record: InstrumentRecord): DigitalCredentialMetadata | undefined {
 	const metadata: DigitalCredentialMetadata = {};
-	if (NETWORKS.has(record.attributes.network)) metadata.network = record.attributes.network;
-	if (INSTRUMENT_TYPES.has(record.attributes.instrumentCategory)) metadata.instrumentType = record.attributes.instrumentCategory;
+	const a = record.attributes;
+	if (INSTRUMENT_TYPES.has(a.instrumentCategory)) metadata.instrumentType = a.instrumentCategory;
+	// Spec: network and fundingType for cards, accountType for bank transfer instruments.
+	if (a.instrumentCategory === "card" && NETWORKS.has(a.network)) metadata.network = a.network;
+	if (a.instrumentCategory === "bank-transfer" && ACCOUNT_TYPES.has(a.accountType)) metadata.accountType = a.accountType;
 	return Object.keys(metadata).length > 0 ? metadata : undefined;
 }
 

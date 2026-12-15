@@ -13,6 +13,10 @@ h1 { margin: 0 0 4px; font-size: 24px; }
 .price { font-size: 24px; font-weight: 600; margin: 8px 0 14px; }
 .buy { width: 100%; font: inherit; font-size: 16px; font-weight: 600; background: #2f2a24; color: #fff; border: 0; border-radius: 12px; padding: 14px; cursor: pointer; }
 .buy:disabled { opacity: 0.5; cursor: default; }
+.buy.secondary { background: #fff; color: #2f2a24; box-shadow: inset 0 0 0 2px #2f2a24; }
+.buttons { display: grid; gap: 10px; }
+.offer-note { margin: -8px 0 14px; color: #1e7f4f; font-weight: 500; }
+.offer-note:empty { display: none; }
 #result { min-height: 24px; margin: 12px 0 0; font-weight: 500; text-align: center; }
 #result.ok { color: #1e7f4f; }
 #result.fail { color: #b3261e; }

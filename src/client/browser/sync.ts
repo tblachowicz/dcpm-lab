@@ -4,11 +4,13 @@
 // cannot add or replace another wallet's cards.
 import type { SyncRecords, SyncReply } from "../../shared/protocol.ts";
 import { originFor, siteForHost } from "../../shared/sites.ts";
-import type { InstrumentRecord, Network, WalletSite } from "../../shared/wallets.ts";
+import type { AccountType, InstrumentRecord, Network, WalletSite } from "../../shared/wallets.ts";
+import { VCT_FOR_KIND } from "../../shared/wallets.ts";
 import { attestationPublicKey } from "./attestation.ts";
 import { storeWalletRecords } from "./instruments.ts";
 
 const NETWORKS: readonly Network[] = ["mastercard", "visa"];
+const ACCOUNT_TYPES: readonly AccountType[] = ["checking", "savings"];
 
 function walletOf(origin: string): WalletSite | null {
 	const site = siteForHost(new URL(origin).hostname);
@@ -18,11 +20,19 @@ function walletOf(origin: string): WalletSite | null {
 
 function isRecord(value: unknown, wallet: WalletSite): value is InstrumentRecord {
 	const r = value as InstrumentRecord;
-	return (
-		typeof r === "object" && r !== null && r.wallet === wallet && typeof r.instrumentId === "string" && r.format === "dc+sd-jwt" &&
-		typeof r.type === "string" && typeof r.displayName === "string" && NETWORKS.includes(r.art?.network) && /^\d{4}$/.test(r.art?.last4) &&
-		NETWORKS.includes(r.attributes?.network) && r.attributes?.instrumentCategory === "card"
-	);
+	if (typeof r !== "object" || r === null || r.wallet !== wallet || typeof r.instrumentId !== "string" || r.format !== "dc+sd-jwt") return false;
+	if (typeof r.displayName !== "string" || typeof r.art !== "object" || r.art === null || !/^\d{4}$/.test(r.art.last4)) return false;
+	const a = r.attributes;
+	if (r.art.kind === "card") {
+		return r.type === VCT_FOR_KIND.card && NETWORKS.includes(r.art.network) && a?.instrumentCategory === "card" && a.network === r.art.network;
+	}
+	if (r.art.kind === "bank") {
+		return (
+			r.type === VCT_FOR_KIND.bank && typeof r.art.bank === "string" && r.art.bank.length <= 40 && ACCOUNT_TYPES.includes(r.art.accountType) &&
+			a?.instrumentCategory === "bank-transfer" && a.accountType === r.art.accountType
+		);
+	}
+	return false;
 }
 
 window.addEventListener("message", (event: MessageEvent<SyncRecords>) => {

@@ -115,7 +115,7 @@ const STEPS: Record<StepId, Step> = {
 	},
 	"sheet.opened": {
 		from: "browser",
-		label: (d) => `Sheet opens: ${d.instruments?.length ?? 0} matching card${d.instruments?.length === 1 ? "" : "s"}`,
+		label: (d) => `Sheet opens: ${d.instruments?.length ?? 0} matching instrument${d.instruments?.length === 1 ? "" : "s"}`,
 		explain:
 			"The browser matches the query against instrument records the wallets synchronized earlier; it calls no wallet (spec: \"Metadata interface synchronization\"). The sheet opens even when nothing matches (spec: \"No matching instrument behavior\").",
 		merchant: () => ["Nothing: not whether any card matched, nor how many"],
@@ -128,20 +128,20 @@ const STEPS: Record<StepId, Step> = {
 		to: "shop",
 		label: () => "paymentmethodchange",
 		explain:
-			"The user chose a card. The merchant gets the id of the matching credential query, a fresh instrumentHandle and coarse metadata, so it can update the price (spec: \"Instrument selection\").",
+			"The user chose an instrument. The merchant gets the id of the credential query it matched (\"card\" or \"bank\"), a fresh instrumentHandle and coarse metadata (network for a card, accountType for a bank account), so it can update the price (spec: \"Instrument selection\").",
 		merchant: (d) => [
 			`type: ${d.methodDetails?.type}`,
 			`instrumentHandle: ${d.methodDetails?.instrumentHandle} (new for every selection)`,
 			`metadata: ${JSON.stringify(d.methodDetails?.metadata ?? {})}`,
 		],
-		browser: (d) => [`Which card: ${d.card}`, `Which wallet: ${d.wallet}`, `The wallet's instrument id: ${d.instrumentId}`, "Card art and last four digits"],
+		browser: (d) => [`Which instrument: ${d.instrument}`, `Which wallet: ${d.wallet}`, `The wallet's instrument id: ${d.instrumentId}`, "Its art and last four digits"],
 		payloads: (d) => [{ label: "methodDetails", value: d.methodDetails }],
 	},
 	update: {
 		from: "shop",
 		to: "browser",
 		label: (d) => `updateWith(${money(d.details?.total?.amount)})`,
-		explain: "The merchant confirms or changes the total for the selected card.",
+		explain: "The merchant confirms or changes the total for the selected instrument; in scenario 5 a card gets a $2.00 Card Discount.",
 		payloads: (d) => [{ label: "details", value: d.details }],
 	},
 	"ua.authenticated": {
@@ -221,7 +221,7 @@ const STEPS: Record<StepId, Step> = {
 		wallet: (d) => [
 			`Origin, as the browser saw it: ${d.origin}`,
 			`Total shown in the sheet: ${money(d.total)}`,
-			`Which of its cards: ${d.instrumentId}`,
+			`Which of its instruments: ${d.instrumentId}`,
 			...(d.uaAttestation ? ["The browser's attestation that it verified the user"] : []),
 		],
 		payloads: (d) => jws("Browser's authentication attestation", d.uaAttestation),
@@ -253,7 +253,7 @@ const STEPS: Record<StepId, Step> = {
 		label: (d) => (d.authenticatedBy === "browser" ? "User approves (verified by the browser)" : "User approves, fingerprint"),
 		explain:
 			"The wallet showed the merchant, the amount, the card and the claims to share, and the user approved. Its ceremony remains the authoritative consent moment for what is released, whoever authenticated the user.",
-		wallet: (d) => [`Card: ${d.card}`, d.authenticatedBy === "browser" ? `User verified by: ${d.browserName}, at Pay` : "User verified by: the wallet's fingerprint prompt"],
+		wallet: (d) => [`Instrument: ${d.instrument}`, d.authenticatedBy === "browser" ? `User verified by: ${d.browserName}, at Pay` : "User verified by: the wallet's fingerprint prompt"],
 	},
 	"wallet.presented": {
 		from: "wallet",

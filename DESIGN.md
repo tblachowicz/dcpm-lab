@@ -1,6 +1,6 @@
 # dcpm-lab design
 
-dcpm-lab is an interactive mock of the W3C [Digital Credential Payment Method](digital-credential-payment-method/) (DCPM) for card payments. Its purpose is to make the user experience of a DCPM payment inside a Payment Request API invocation tangible, for an internal Mastercard team and for discussion in EMVCo and FIDO working groups.
+dcpm-lab is an interactive mock of the W3C [Digital Credential Payment Method](digital-credential-payment-method/) (DCPM) for card payments, and for bank account payments in scenario 5. Its purpose is to make the user experience of a DCPM payment inside a Payment Request API invocation tangible, for an internal Mastercard team and for discussion in EMVCo and FIDO working groups.
 
 Spec sources: `digital-credential-payment-method/explainers/explainer.md` and `digital-credential-payment-method/index.html`.
 
@@ -87,10 +87,11 @@ sequenceDiagram
 
 ## Cryptography
 
-- Merchant request: ES256 JWS request object (`typ: oauth-authz-req+jwt`) signed by the shop server, with `client_id` `x509_san_dns:shop.dcpm-lab.loft70.net` and an `x5c` chain from a lab CA. Payload: `expected_origins`, fresh `nonce`, `dcql_query` equal to the page's `credentialQuery`, one `transaction_data` entry of type `digital-credential-payment` with the amount, `response_mode: dc_api.jwt`, and an ephemeral P-256 response-encryption key in `client_metadata`.
+- Merchant request: ES256 JWS request object (`typ: oauth-authz-req+jwt`) signed by the shop server, with `client_id` `x509_san_dns:shop.dcpm-lab.loft70.net` and an `x5c` chain from a lab CA. Payload: `expected_origins`, fresh `nonce`, `dcql_query` equal to the page's `credentialQuery`, one `transaction_data` entry of type `digital-credential-payment` with the amount and the `credential_ids` of the Credential Queries that amount is the price for, `response_mode: dc_api.jwt`, and an ephemeral P-256 response-encryption key in `client_metadata`.
 - Card credential: SD-JWT VC (`typ` `dc+sd-jwt`, ES256), `vct` `https://credentials.dcpm-lab.loft70.net/payment-card`, `iss` `https://credentials.dcpm-lab.loft70.net`, with selectively disclosable claims `network`, `last4` and `art` (a generated SVG as a data URI), and `cnf` bound to the wallet's device key. The device key is a non-extractable WebCrypto P-256 key in IndexedDB on the wallet's origin. The provisioning endpoint `POST /api/provision` on each wallet origin signs a credential for one of the lab's cards with the demo issuer key (Worker secret `DEMO_ISSUER_KEY`). The wallet provisions on its home page and, if a card has no credential yet, during the payment; step 4's scenario picker will provision up front. There is no enrolment: any wallet may get any lab card.
-- Presentation: the issuer JWT, only the disclosures for the claims in the DCQL query (`network`, `last4`; `art` stays in the wallet), and a KB-JWT (`typ` `kb+jwt`) signed with the device key, carrying `iat`, `nonce`, `aud` `origin:https://shop.dcpm-lab.loft70.net` (OpenID4VP Appendix A.4: the origin even for signed requests), `sd_hash` and `transaction_data_hashes` (SHA-256 over each `transaction_data` string as received; no `transaction_data_hashes_alg`, since the request names none, per Appendix B.3.3.1). It goes in `vp_token.card[0]`, encrypted to the merchant as a JWE (`ECDH-ES`, `A128GCM`).
-- Shop server on completion: decrypt with the attempt's key, then check the issuer signature against the pinned demo issuer public key (`src/shared/demo-issuer.ts`, standing in for issuer trust), `vct`, each disclosure against the signed `_sd` digests, the KB-JWT signature against `cnf.jwk`, `nonce`, `aud`, `iat` (at most 5 minutes old), `sd_hash`, the `transaction_data` hash, and that every requested claim was disclosed; then mark the nonce used. The merchant console shows each check and the disclosed claims.
+- Bank account credential (scenario 5): SD-JWT VC like the card, `vct` `https://credentials.dcpm-lab.loft70.net/bank-account`, with selectively disclosable claims `bank`, `account_type`, `last4` and `art`. The spec's example uses `mso_mdoc` for the bank account; the lab uses SD-JWT VC for both kinds (decided 2026-12-15), since the spec lets the merchant name any format and the lab implements only SD-JWT VC.
+- Presentation: the issuer JWT, only the disclosures for the claims in the DCQL query (`network`, `last4`; `art` stays in the wallet), and a KB-JWT (`typ` `kb+jwt`) signed with the device key, carrying `iat`, `nonce`, `aud` `origin:https://shop.dcpm-lab.loft70.net` (OpenID4VP Appendix A.4: the origin even for signed requests), `sd_hash` and `transaction_data_hashes` (SHA-256 over each `transaction_data` string as received; no `transaction_data_hashes_alg`, since the request names none, per Appendix B.3.3.1). For a bank account the claims are `bank` and `last4`; `account_type` and `art` stay in the wallet. It goes in `vp_token.card[0]` or `vp_token.bank[0]`, keyed by the Credential Query it answers, encrypted to the merchant as a JWE (`ECDH-ES`, `A128GCM`).
+- Shop server on completion: decrypt with the attempt's key, take the single presentation, which must answer a Credential Query listed in the attempt's `credential_ids`, then check the issuer signature against the pinned demo issuer public key (`src/shared/demo-issuer.ts`, standing in for issuer trust), `vct`, each disclosure against the signed `_sd` digests, the KB-JWT signature against `cnf.jwk`, `nonce`, `aud`, `iat` (at most 5 minutes old), `sd_hash`, the `transaction_data` hash, and that every requested claim was disclosed; then mark the nonce used. The merchant console shows each check and the disclosed claims.
 
 ## Card data visibility
 
@@ -98,10 +99,12 @@ sequenceDiagram
 |---|---|---|---|
 | Wallet name, card art, network, last four | Yes, from the instrument record | No | Only claims requested in the DCQL query |
 | `type` (merchant's own query id, `card`) | n/a | Yes | n/a |
-| `network` metadata (`mastercard`, `visa`) | n/a | Yes | n/a |
+| `type` (`bank`, scenario 5) | n/a | Yes | n/a |
+| `network` metadata (`mastercard`, `visa`), `instrumentType` `card` | n/a | Yes | n/a |
+| `accountType` metadata (`checking`), `instrumentType` `bank-transfer` (scenario 5) | n/a | Yes | n/a |
 | `instrumentHandle` (UUID v4, new per selection) | Issued here | Yes | No |
 
-Branding is generic: card art is generated, showing the network name as text plus the last four digits. No network, issuer or wallet product logos.
+Branding is generic: card art is generated, showing the network name as text plus the last four digits; bank account art shows the fictional bank's name ("Lab Bank"), the account type and the last four digits. No network, issuer or wallet product logos.
 
 ## Scenarios
 
@@ -111,8 +114,16 @@ Branding is generic: card art is generated, showing the network name as text plu
 | 2 | Mastercard ...4444, Visa ...1111 | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
 | 3 | Mastercard ...4444 | Visa ...1111 | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
 | 4 | none | none | No matching card, fallback 4a (exactly as the spec defines it) |
+| 5a | Mastercard ...4444, Lab Bank checking ...6789 | none | Card and bank account, one Buy now button: one `credentialQuery` with a `card` and a `bank` query; the sheet lists both, and `paymentmethodchange` tells the shop which query matched. Cards are $2.00 cheaper |
+| 5b | Mastercard ...4444, Lab Bank checking ...6789 | none | Card and bank account, two buttons (Buy with card, Buy with account): each button's `credentialQuery` holds only its own query, so the sheet lists only that instrument. Cards are $2.00 cheaper |
 
 Fallback 4a follows the spec's "No matching instrument behavior" literally, and adds nothing to it. DCPM is the only method in the `PaymentRequest`, so the method still appears and its sheet is still presented, showing no available instruments. The user can only cancel: the sheet has no Pay button, and Cancel rejects `show()` with an `AbortError`, exactly as for a user who had matching instruments but declined. The sheet uses the opportunity the spec's note describes, explaining why no instrument is available (the merchant accepts payment cards the user doesn't hold yet) and how to add one to a wallet; the spec gives no wording, so the text follows the note. How cards are added is out of scope, so the sheet offers no way to do it. The shop shows "Checkout cancelled." as for any cancellation.
+
+Scenario 5 follows the spec's and explainer's example: a `credentialQuery` with one Credential Query per kind of instrument, `card` (`dc+sd-jwt`) and `bank`, and a price that depends on `methodDetails.type`, applied with `updateWith()`. The example gives a bank transfer discount; at the user's request (2026-12-15) the lab does the opposite: a "Card Discount" of $2.00, so the total is $20.50 with the card and $22.50 with the bank account. The shop page says "Pay by card and save $2.00." The shop takes the variant (`?lab-checkout=one-button` or `two-buttons`) from the stage; each button sends its offer (`card`, `bank` or `card-or-bank`) and pricing when it creates the order, and the server signs from that order.
+
+- One credential per payment, in DCQL terms: the spec's example query has no `credential_sets`, and in OpenID4VP's DCQL a query without `credential_sets` asks for every listed credential, while the spec presents exactly one credential per payment. The lab's one-button query adds `credential_sets: [{ options: [["card"], ["bank"]] }]`, meaning card or bank (decided 2026-12-15). The spec allows it: the browser ignores `credential_sets`, and the wallet applies them. Worth raising with the spec authors.
+- The price is bound to the kind of instrument: the server sets the payment entry's `credential_ids` to the queries its amount is the price for (`["card"]` for $20.50, `["bank"]` for $22.50). The wallet refuses a request whose amount does not apply to its credential's query, and the server accepts only a presentation for a query in `credential_ids`, so a bank account cannot pay the card price even if the page asked for it.
+- The spec's metadata rules apply per kind: `network` for cards, `accountType` for bank transfer instruments, and `instrumentType` (`card` or `bank-transfer`) for both.
 
 Spec gap: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInstrument()`, which could reveal that the user has no matching card. The stand-in answers it the same way as `canMakePayment()`. The lab shop calls neither, so the inspector does not show them.
 
@@ -160,8 +171,10 @@ How it gets its data:
 6. Scenario 4 with fallback 4a. Done, as the spec defines it; `npm run e2e` checks the empty sheet (no instruments, no Pay), the `AbortError`, and that the merchant console shows exactly the same events as for a user who has a card and cancels (case `1c`).
 7. Inspector. Done; `npm run e2e` checks the exact sequence of steps for every case, the wallet lane's name, the server's decoded presentation and the claim kept back, and that the inspector ignores steps a page reports for another party.
 8. Lab controls (authentication mode, error toggles). Done; `npm run e2e` runs one case per control, checking what the user sees, how `show()` settles and the inspector's steps.
+9. Scenario 5, card and bank account, in two variants (5a one button, 5b two buttons). Done; `npm run e2e` pays with each instrument in each variant, checking the instruments listed, `type` and metadata per selection, the total ($20.50 card, $22.50 bank, including a card-then-bank change), the claims disclosed and kept back, and which query the server says was paid with.
 
 ## Deferred
 
 - iOS and Safari, cross-device wallet flow, fallbacks 4b and 4c.
+- `mso_mdoc` credentials (the spec's example format for the bank account).
 - A merchant "Pay another way" offer after a cancelled checkout. Not in the spec; built once on 2026-12-15 and removed so that scenario 4 shows only spec behaviour. May be reconsidered later.

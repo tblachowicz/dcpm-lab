@@ -2,7 +2,7 @@
 // to the user (spec: "Credential manager requirements").
 import { base64url, compactVerify, importX509, type JWK } from "jose";
 import { MERCHANT_CERT_PEM as merchantCertPem } from "../../shared/merchant-cert.ts";
-import { PAYMENT_CARD_VCT, TRANSACTION_DATA_TYPE, type Amount, type PaymentTransactionData } from "../../shared/checkout.ts";
+import { TRANSACTION_DATA_TYPE, type Amount, type PaymentTransactionData } from "../../shared/checkout.ts";
 import type { PresentRequest } from "../../shared/protocol.ts";
 
 /**
@@ -37,7 +37,8 @@ const reject = (message: string): never => {
 	throw new RequestRejected(message);
 };
 
-export async function verifyRequest(present: PresentRequest): Promise<VerifiedRequest> {
+/** `vct` is the credential type of the instrument the browser invoked the wallet for. */
+export async function verifyRequest(present: PresentRequest, vct: string): Promise<VerifiedRequest> {
 	if (present.request.protocol !== "openid4vp-v1-signed") reject(`This wallet does not support "${present.request.protocol}".`);
 	const jws = present.request.data.request;
 	if (typeof jws !== "string") reject("The request object is missing.");
@@ -75,10 +76,10 @@ export async function verifyRequest(present: PresentRequest): Promise<VerifiedRe
 	if (typeof params.exp === "number" && params.exp * 1000 < Date.now()) reject("The request has expired.");
 	if (typeof params.nonce !== "string" || params.nonce.length < 16) reject("The request has no usable nonce.");
 
-	// 5. A card query this wallet can answer.
+	// 5. A query the chosen instrument's credential answers.
 	const dcql = params.dcql_query as { credentials?: { id: string; format: string; meta?: { vct_values?: string[] }; claims?: { path: string[] }[] }[] };
-	const query = dcql?.credentials?.find((q) => q.format === "dc+sd-jwt" && q.meta?.vct_values?.includes(PAYMENT_CARD_VCT));
-	if (!query) reject("The request does not ask for a payment card.");
+	const query = dcql?.credentials?.find((q) => q.format === "dc+sd-jwt" && q.meta?.vct_values?.includes(vct));
+	if (!query) reject("The request does not ask for this kind of credential.");
 
 	// 6. The amount: exactly one payment entry, equal to the total the browser showed.
 	const transactionData = Array.isArray(params.transaction_data) ? (params.transaction_data as string[]) : [];
@@ -90,7 +91,8 @@ export async function verifyRequest(present: PresentRequest): Promise<VerifiedRe
 	if (amount.value !== present.total.value || amount.currency.toUpperCase() !== present.total.currency.toUpperCase()) {
 		reject("The amount in the request differs from the amount shown by the browser.");
 	}
-	if (!payments[0]!.credential_ids?.includes(query!.id)) reject("The payment amount does not apply to the card query.");
+	// The amount must be one this credential may authorize: a price for another kind of instrument does not apply.
+	if (!payments[0]!.credential_ids?.includes(query!.id)) reject("The payment amount does not apply to this credential.");
 
 	// 7. Where to send the encrypted response.
 	if (params.response_mode !== "dc_api.jwt") reject("The request does not ask for an encrypted response.");

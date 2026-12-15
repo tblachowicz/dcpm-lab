@@ -1,19 +1,19 @@
 // The wallet's set-up page for a scenario (lab plumbing). The lab stage tells
-// the wallet which cards it holds; the wallet stores them, makes sure each has
+// the wallet which instruments it holds; the wallet stores them, makes sure each has
 // a credential bound to its device key, and pushes its instrument records to
 // the browser, as a credential manager keeps the browser's records current.
 import type { SetCards, SyncRecords, SyncReply } from "../../shared/protocol.ts";
 import { originFor } from "../../shared/sites.ts";
-import { CARDS, instrumentRecord, type Card } from "../../shared/wallets.ts";
+import { INSTRUMENTS, instrumentRecord, type Instrument } from "../../shared/wallets.ts";
 import { credentialFor } from "./credentials.ts";
-import { storeCancelReply, storeCards, storeTrustedBrowserKey, thisWallet } from "./store.ts";
+import { storeCancelReply, storeInstruments, storeTrustedBrowserKey, thisWallet } from "./store.ts";
 
 const wallet = thisWallet();
 const labOrigin = originFor("lab", location.origin);
 const browserOrigin = originFor("browser", location.origin);
 
 /** Sends this wallet's records to the browser's sync page and waits for its answer. */
-function pushRecords(cards: Card[]): Promise<void> {
+function pushRecords(instruments: Instrument[]): Promise<void> {
 	const frame = document.createElement("iframe");
 	frame.src = `${browserOrigin}/sync/`;
 	frame.hidden = true;
@@ -31,7 +31,7 @@ function pushRecords(cards: Card[]): Promise<void> {
 					if (key?.kty === "EC" && key.crv === "P-256" && !("d" in key)) storeTrustedBrowserKey(key);
 					resolve();
 				};
-				const message: SyncRecords = { type: "dcpm:sync-records", records: cards.map((c) => instrumentRecord(wallet.site, c)) };
+				const message: SyncRecords = { type: "dcpm:sync-records", records: instruments.map((i) => instrumentRecord(wallet.site, i)) };
 				frame.contentWindow!.postMessage(message, browserOrigin, [channel.port2]);
 			},
 			{ once: true },
@@ -47,15 +47,16 @@ window.addEventListener("message", (event: MessageEvent<SetCards>) => {
 		port.postMessage(message);
 		port.close();
 	};
-	const ids = Array.isArray(event.data.cardIds) ? event.data.cardIds : [];
-	const cards = ids.map((id) => CARDS.find((c) => c.id === id));
-	if (cards.some((c) => !c)) return reply({ ok: false, error: "Unknown card." });
+	const ids = Array.isArray(event.data.instrumentIds) ? event.data.instrumentIds : [];
+	const found = ids.map((id) => INSTRUMENTS.find((i) => i.id === id));
+	if (found.some((i) => !i)) return reply({ ok: false, error: "Unknown instrument." });
+	const instruments = found as Instrument[];
 	void (async () => {
 		try {
-			storeCards(cards as Card[]);
+			storeInstruments(instruments);
 			storeCancelReply(event.data.cancelReply === "access_denied" ? "access_denied" : "cancelled");
-			await Promise.all((cards as Card[]).map(credentialFor));
-			await pushRecords(cards as Card[]);
+			await Promise.all(instruments.map(credentialFor));
+			await pushRecords(instruments);
 			reply({ ok: true });
 		} catch (e) {
 			reply({ ok: false, error: `${wallet.name}: ${(e as Error).message}` });

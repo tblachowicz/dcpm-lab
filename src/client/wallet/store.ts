@@ -2,9 +2,9 @@
 import type { JWK } from "jose";
 import type { CancelReply } from "../../shared/lab-controls.ts";
 import { siteForHost } from "../../shared/sites.ts";
-import { DEFAULT_SCENARIO, SCENARIOS, WALLETS, type Card, type WalletInfo, type WalletSite } from "../../shared/wallets.ts";
+import { DEFAULT_SCENARIO, SCENARIOS, WALLETS, type Instrument, type WalletInfo, type WalletSite } from "../../shared/wallets.ts";
 
-const CARDS_KEY = "dcpm-lab:cards";
+const INSTRUMENTS_KEY = "dcpm-lab:instruments";
 
 export function thisWallet(): WalletInfo {
 	const site = siteForHost(location.hostname);
@@ -12,20 +12,21 @@ export function thisWallet(): WalletInfo {
 	return WALLETS[site as WalletSite];
 }
 
-export function walletCards(): Card[] {
-	const stored = localStorage.getItem(CARDS_KEY);
+/** The cards and bank accounts this wallet holds. */
+export function walletInstruments(): Instrument[] {
+	const stored = localStorage.getItem(INSTRUMENTS_KEY);
 	if (stored) {
 		try {
-			return JSON.parse(stored) as Card[];
+			return JSON.parse(stored) as Instrument[];
 		} catch {
 			// Fall through to the default scenario.
 		}
 	}
-	return SCENARIOS[DEFAULT_SCENARIO].cards[thisWallet().site];
+	return SCENARIOS[DEFAULT_SCENARIO].instruments[thisWallet().site];
 }
 
-export function storeCards(cards: Card[]): void {
-	localStorage.setItem(CARDS_KEY, JSON.stringify(cards));
+export function storeInstruments(instruments: Instrument[]): void {
+	localStorage.setItem(INSTRUMENTS_KEY, JSON.stringify(instruments));
 }
 
 const CANCEL_REPLY_KEY = "dcpm-lab:cancel-reply";

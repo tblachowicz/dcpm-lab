@@ -1,12 +1,13 @@
 import { base64url, exportJWK, exportPKCS8, generateKeyPair, SignJWT, type JWK } from "jose";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
-import { PAYMENT_CARD_VCT } from "../src/shared/checkout.ts";
+import { BANK_ACCOUNT_VCT, PAYMENT_CARD_VCT } from "../src/shared/checkout.ts";
 import { decodeDisclosure, disclosureDigest, encodeDisclosure, presentSdJwt, sha256, splitSdJwt } from "../src/shared/sd-jwt.ts";
-import { CARDS } from "../src/shared/wallets.ts";
-import { handleWalletApi, issueCardCredential } from "../src/worker/issuer.ts";
+import { INSTRUMENTS } from "../src/shared/wallets.ts";
+import { handleWalletApi, issueCredential } from "../src/worker/issuer.ts";
 import { MalformedPresentation, verifyPresentation, type Expectations } from "../src/worker/verify-presentation.ts";
 
-const MASTERCARD = CARDS[0]!;
+const MASTERCARD = INSTRUMENTS.find((i) => i.kind === "card")!;
+const CHECKING = INSTRUMENTS.find((i) => i.kind === "bank")!;
 const ORIGIN = "https://shop.dcpm-lab.loft70.net";
 const transactionData = [base64url.encode(JSON.stringify({ type: "digital-credential-payment", credential_ids: ["card"], amount: { currency: "USD", value: "22.50" } }))];
 const binding = { nonce: "n-0123456789abcdef", audience: `origin:${ORIGIN}`, transactionData };
@@ -19,6 +20,7 @@ let credential: string;
 
 const expectations = (over: Partial<Expectations> = {}): Expectations => ({
 	issuerKey: issuerJwk,
+	vct: PAYMENT_CARD_VCT,
 	nonce: binding.nonce,
 	audience: binding.audience,
 	transactionData,
@@ -26,14 +28,14 @@ const expectations = (over: Partial<Expectations> = {}): Expectations => ({
 	...over,
 });
 
-const failed = (checks: Record<string, boolean>) => Object.keys(checks).filter((k) => !checks[k]);
+const failed = (checks: object) => Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);
 
 beforeAll(async () => {
 	issuer = await generateKeyPair("ES256", { extractable: true });
 	issuerJwk = await exportJWK(issuer.publicKey);
 	device = await generateKeyPair("ES256");
 	deviceJwk = await exportJWK(device.publicKey);
-	credential = await issueCardCredential(MASTERCARD, deviceJwk, issuer.privateKey);
+	credential = await issueCredential(MASTERCARD, deviceJwk, issuer.privateKey);
 });
 
 describe("issued credential", () => {
@@ -48,6 +50,27 @@ describe("issued credential", () => {
 	});
 });
 
+describe("bank account credential", () => {
+	it("is an SD-JWT VC of the bank account type with its own claims", async () => {
+		const bank = await issueCredential(CHECKING, deviceJwk, issuer.privateKey);
+		const { issuerJwt, disclosures } = splitSdJwt(bank);
+		const payload = JSON.parse(new TextDecoder().decode(base64url.decode(issuerJwt.split(".")[1]!)));
+		expect(payload.vct).toBe(BANK_ACCOUNT_VCT);
+		expect(disclosures.map((d) => decodeDisclosure(d).name).sort()).toEqual(["account_type", "art", "bank", "last4"]);
+	});
+
+	it("verifies only where the query asked for a bank account", async () => {
+		const bank = await issueCredential(CHECKING, deviceJwk, issuer.privateKey);
+		const presentation = await presentSdJwt(bank, ["bank", "last4"], binding, device.privateKey);
+		const asBank = await verifyPresentation(presentation, expectations({ vct: BANK_ACCOUNT_VCT, requiredClaims: ["bank", "last4"] }));
+		expect(failed(asBank.checks)).toEqual([]);
+		expect(asBank.disclosed).toEqual({ bank: "Lab Bank", last4: "6789" });
+		// A bank account presented where a card was asked for fails the type check.
+		const asCard = await verifyPresentation(presentation, expectations({ requiredClaims: ["bank", "last4"] }));
+		expect(failed(asCard.checks)).toEqual(["credentialType"]);
+	});
+});
+
 describe("provisioning endpoint", () => {
 	const provision = async (body: unknown, headers: Record<string, string> = {}) => {
 		const issuerKey = await exportPKCS8(issuer.privateKey);
@@ -58,16 +81,16 @@ describe("provisioning endpoint", () => {
 	};
 
 	it("issues a credential for a lab card bound to the given public key", async () => {
-		const response = await provision({ cardId: MASTERCARD.id, deviceKey: deviceJwk });
+		const response = await provision({ instrumentId: MASTERCARD.id, deviceKey: deviceJwk });
 		expect(response.status).toBe(200);
 		const { credential } = (await response.json()) as { credential: string };
 		expect(splitSdJwt(credential).disclosures).toHaveLength(3);
 	});
 
-	it("refuses unknown cards, private keys and other origins", async () => {
-		expect((await provision({ cardId: "card-x", deviceKey: deviceJwk })).status).toBe(404);
-		expect((await provision({ cardId: MASTERCARD.id, deviceKey: await exportJWK(issuer.privateKey) })).status).toBe(400);
-		expect((await provision({ cardId: MASTERCARD.id, deviceKey: deviceJwk }, { origin: "https://shop.dcpm-lab.loft70.net" })).status).toBe(403);
+	it("refuses unknown instruments, private keys and other origins", async () => {
+		expect((await provision({ instrumentId: "card-x", deviceKey: deviceJwk })).status).toBe(404);
+		expect((await provision({ instrumentId: MASTERCARD.id, deviceKey: await exportJWK(issuer.privateKey) })).status).toBe(400);
+		expect((await provision({ instrumentId: MASTERCARD.id, deviceKey: deviceJwk }, { origin: "https://shop.dcpm-lab.loft70.net" })).status).toBe(403);
 	});
 });
 
@@ -100,7 +123,7 @@ describe("verifyPresentation", () => {
 
 	it("rejects a credential not signed by the trusted issuer", async () => {
 		const rogue = await generateKeyPair("ES256");
-		const forged = await issueCardCredential(MASTERCARD, deviceJwk, rogue.privateKey);
+		const forged = await issueCredential(MASTERCARD, deviceJwk, rogue.privateKey);
 		const result = await verifyPresentation(await presentSdJwt(forged, ["network", "last4"], binding, device.privateKey), expectations());
 		expect(result.checks.issuerSignature).toBe(false);
 		expect(result.ok).toBe(false);

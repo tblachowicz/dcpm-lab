@@ -2,8 +2,14 @@
 // and the server's answers, to the lab inspector, and applies the shop's lab
 // fault. The server adds a `lab` field to some answers for the inspector; it
 // is the merchant's own data.
-import { faultFrom, SHOP_FAULT_PARAM, type Fault } from "../../shared/lab-controls.ts";
+import { checkoutModeFrom, type CheckoutMode } from "../../shared/checkout.ts";
+import { faultFrom, SHOP_CHECKOUT_PARAM, SHOP_FAULT_PARAM, type Fault } from "../../shared/lab-controls.ts";
 import { trace } from "../trace.ts";
+
+/** The checkout buttons the lab's scenario asks the shop to show, in the shop's URL. */
+export function labCheckout(): CheckoutMode {
+	return checkoutModeFrom(new URLSearchParams(location.search).get(SHOP_CHECKOUT_PARAM));
+}
 
 /** The fault the lab stage set for the shop, in the shop's URL. */
 export function labFault(): Fault {

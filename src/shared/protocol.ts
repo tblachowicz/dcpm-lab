@@ -87,10 +87,10 @@ export type WalletToBrowser =
 
 // --- Scenario set-up (lab plumbing, not part of a payment) ---
 
-/** Lab stage -> wallet's sync page: the cards this wallet now holds. */
+/** Lab stage -> wallet's sync page: the instruments this wallet now holds. */
 export interface SetCards {
 	type: "dcpm:set-cards";
-	cardIds: string[];
+	instrumentIds: string[];
 	/** How the wallet reports a cancelled ceremony (lab control). */
 	cancelReply?: CancelReply;
 }

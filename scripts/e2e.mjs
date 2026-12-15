@@ -10,13 +10,22 @@ import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
-const only = (process.argv[4] ?? "1,2,3,4,1c,browser-auth,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
+const only = (process.argv[4] ?? "1,2,3,4,1c,5a-card,5a-bank,5b-card,5b-bank,browser-auth,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
-const MASTERCARD = { wallet: "green-wallet", id: "card-mc-4444", network: "mastercard", last4: "4444" };
-const VISA_GREEN = { wallet: "green-wallet", id: "card-visa-1111", network: "visa", last4: "1111" };
+const MASTERCARD = { wallet: "green-wallet", id: "card-mc-4444", kind: "card", network: "mastercard", last4: "4444" };
+const VISA_GREEN = { wallet: "green-wallet", id: "card-visa-1111", kind: "card", network: "visa", last4: "1111" };
 const VISA_ORANGE = { ...VISA_GREEN, wallet: "orange-wallet" };
+const CHECKING = { wallet: "green-wallet", id: "bank-chk-6789", kind: "bank", bank: "Lab Bank", accountType: "checking", last4: "6789" };
+
+/** What the merchant learns about each kind at paymentmethodchange, and the claims it asks for. */
+const QUERY_ID = { card: "card", bank: "bank" };
+const expectedMetadata = (i) => (i.kind === "card" ? { network: i.network, instrumentType: "card" } : { instrumentType: "bank-transfer", accountType: i.accountType });
+const expectedDisclosed = (i) => (i.kind === "card" ? { network: i.network, last4: i.last4 } : { bank: i.bank, last4: i.last4 });
+/** Same keys and values, in any order. */
+const same = (a, b) => JSON.stringify(Object.entries(a ?? {}).sort()) === JSON.stringify(Object.entries(b ?? {}).sort());
+const keptBack = (i) => (i.kind === "card" ? "art" : "account_type, art");
 
 /**
  * Test cases: the scenario, how many cards the sheet lists, and the cards the
@@ -32,6 +41,11 @@ const CASES = {
 	4: { scenario: "4", listed: 0, taps: [] },
 	// Cards, but the user cancels: the merchant must see exactly what it sees in case 4.
 	"1c": { scenario: "1", listed: 1, taps: [] },
+	// Card and bank account. Cards are $2.00 cheaper; the total follows the last tap.
+	"5a-card": { scenario: "5a", listed: 2, taps: [MASTERCARD], total: "20.50" },
+	"5a-bank": { scenario: "5a", listed: 2, taps: [MASTERCARD, CHECKING], total: "22.50" },
+	"5b-card": { scenario: "5b", button: "card", listed: 1, taps: [MASTERCARD], total: "20.50" },
+	"5b-bank": { scenario: "5b", button: "bank", listed: 1, taps: [CHECKING], total: "22.50" },
 	// Lab controls.
 	"browser-auth": { scenario: "1", listed: 1, taps: [MASTERCARD], auth: "browser" },
 	decline: { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "decline", after: "declined" },
@@ -147,9 +161,10 @@ async function run(id, page) {
 	await page.goto(url.href, { waitUntil: "networkidle0" });
 	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser.") && u.pathname === "/");
 	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
-	await shop.waitForSelector("#buy");
+	const buyButton = scenario.button ? `#buttons button[data-offer="${scenario.button}"]` : "#buttons button";
+	await shop.waitForSelector(buyButton);
 	await shot("shop");
-	await shop.click("#buy");
+	await shop.click(buyButton);
 
 	await phone.waitForSelector(".sheet");
 	await settled(phone);
@@ -218,13 +233,19 @@ async function run(id, page) {
 	console.log(`Case ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
 	if (!result?.startsWith("Paid")) fail(`unexpected result: ${result}`);
 
-	// Each selection gets a fresh handle and reports the card's network; the price never changes.
+	// Each selection gets a fresh handle, the query id it matched and coarse metadata; the total follows the last one.
 	const changes = log.filter((e) => e.title === "paymentmethodchange").map((e) => e.detail);
 	const handles = new Set(changes.map((c) => c.instrumentHandle));
 	if (changes.length !== scenario.taps.length || handles.size !== changes.length) fail(`expected ${scenario.taps.length} selections with distinct handles`);
-	if (changes.some((c, i) => c.metadata?.network !== scenario.taps[i].network)) fail("paymentmethodchange metadata does not match the cards tapped");
+	changes.forEach((c, i) => {
+		const tapped = scenario.taps[i];
+		if (c.type !== QUERY_ID[tapped.kind]) fail(`paymentmethodchange type ${c.type} for a ${tapped.kind}`);
+		if (!same(c.metadata, expectedMetadata(tapped))) fail(`paymentmethodchange metadata ${JSON.stringify(c.metadata)} for ${tapped.id}`);
+	});
+	const total = scenario.total ?? "22.50";
 	const authorized = log.find((e) => e.title === "paymentauthorize")?.detail?.total;
-	if (authorized?.value !== "22.50") fail(`authorized total ${JSON.stringify(authorized)}`);
+	if (authorized?.value !== total) fail(`authorized total ${JSON.stringify(authorized)}, expected ${total}`);
+	if (result !== `Paid $${total}. Thank you!`) fail(`result "${result}", expected Paid $${total}`);
 
 	// The shop server's verdict on the SD-JWT VC presentation.
 	const outcome = log.find((e) => e.title === "server: /api/complete")?.detail ?? {};
@@ -233,7 +254,8 @@ async function run(id, page) {
 		.map(([name]) => name);
 	const disclosed = outcome.disclosed ?? {};
 	if (outcome.status !== "paid" || failedChecks.length) fail(`verification failed: [${failedChecks.join(", ")}]`);
-	if (disclosed.network !== paying.network || disclosed.last4 !== paying.last4 || "art" in disclosed) fail(`disclosed ${JSON.stringify(disclosed)}`);
+	if (!same(disclosed, expectedDisclosed(paying))) fail(`disclosed ${JSON.stringify(disclosed)}`);
+	if (outcome.amount?.value !== total || outcome.paidWith !== QUERY_ID[paying.kind]) fail(`server says paid ${JSON.stringify(outcome.amount)} with ${outcome.paidWith}`);
 
 	// The inspector: every step, in order, filed under the right lanes.
 	await page.waitForFunction(() => document.querySelector('.inspector .row[data-step="completed"]'), { timeout: 5_000 }).catch(() => {});
@@ -245,11 +267,11 @@ async function run(id, page) {
 	if (walletLane !== walletName) fail(`inspector's wallet lane is "${walletLane}", expected ${walletName}`);
 	await page.click('.inspector .row[data-step="server.verified"]');
 	const verifiedDetails = await page.$eval(".inspector .details", (el) => el.textContent);
-	if (!verifiedDetails.includes(`network: ${paying.network}`) || !verifiedDetails.includes(`last4: ${paying.last4}`) || !verifiedDetails.includes("Key binding JWT")) {
+	if (Object.entries(expectedDisclosed(paying)).some(([k, v]) => !verifiedDetails.includes(`${k}: ${v}`)) || !verifiedDetails.includes("Key binding JWT")) {
 		fail("inspector does not show the server's decoded presentation");
 	}
 	await page.click('.inspector .row[data-step="wallet.presented"]');
-	if (!(await page.$eval(".inspector .details", (el) => el.textContent)).includes("Claims kept back: art")) fail("inspector does not show the claim kept back");
+	if (!(await page.$eval(".inspector .details", (el) => el.textContent)).includes(`Claims kept back: ${keptBack(paying)}`)) fail("inspector does not show the claims kept back");
 	await shot("inspector");
 
 	// A page can only report its own lanes: the shop cannot speak for the wallet or the browser.

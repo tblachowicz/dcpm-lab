@@ -2,7 +2,20 @@
 // at paymentauthorize, and decrypts and verifies the wallet's response.
 import { base64url, compactDecrypt, exportJWK, generateKeyPair, importJWK, importPKCS8, SignJWT, type JWK } from "jose";
 import { MERCHANT_CERT_PEM as merchantCertPem } from "../shared/merchant-cert.ts";
-import { CART, CREDENTIAL_QUERY, TRANSACTION_DATA_TYPE, type PaymentTransactionData } from "../shared/checkout.ts";
+import {
+	CART,
+	cartFor,
+	credentialQueryFor,
+	OFFERS,
+	PRICINGS,
+	QUERIES,
+	queryIdsFor,
+	TRANSACTION_DATA_TYPE,
+	type Offer,
+	type PaymentTransactionData,
+	type Pricing,
+	type QueryId,
+} from "../shared/checkout.ts";
 import { DEMO_ISSUER_PUBLIC_JWK } from "../shared/demo-issuer.ts";
 import type { Attempt, Order, Orders } from "./orders.ts";
 import { MalformedPresentation, verifyPresentation } from "./verify-presentation.ts";
@@ -42,7 +55,7 @@ export async function handleShopApi(request: Request, deps: ShopDeps): Promise<R
 
 	switch (url.pathname) {
 		case "/api/orders":
-			return createOrder(deps);
+			return createOrder(body, deps);
 		case "/api/sign-presentation-request":
 			return signRequest(url.origin, body, deps);
 		case "/api/complete":
@@ -52,9 +65,13 @@ export async function handleShopApi(request: Request, deps: ShopDeps): Promise<R
 	}
 }
 
-async function createOrder(deps: ShopDeps): Promise<Response> {
+/** An order for the mug, paid by the kinds of instrument the checkout button offers. */
+async function createOrder(body: Record<string, unknown>, deps: ShopDeps): Promise<Response> {
+	const offer = (body.offer ?? "card") as Offer;
+	const pricing = (body.pricing ?? "flat") as Pricing;
+	if (!OFFERS.includes(offer) || !PRICINGS.includes(pricing)) return json({ error: "bad_request" }, 400);
 	const orderId = crypto.randomUUID();
-	const order: Order = { orderId, items: CART.items, total: CART.total.amount, status: "created", attempts: [], usedNonces: [] };
+	const order: Order = { orderId, items: CART.items, total: CART.total.amount, offer, pricing, status: "created", attempts: [], usedNonces: [] };
 	await deps.orders.get(deps.orders.idFromName(orderId)).create(order);
 	return json({ orderId, total: CART.total, displayItems: CART.items });
 }
@@ -69,7 +86,15 @@ async function signRequest(shopOrigin: string, body: Record<string, unknown>, de
 	const order = await stub?.get();
 	if (!stub || !order) return json({ error: "unknown_order" }, 404);
 	if (order.status !== "created") return json({ error: "order_closed" }, 409);
-	if (body.amount !== order.total.value || body.currency !== order.total.currency) return json({ error: "amount_mismatch" }, 409);
+	// The price depends on the kind of instrument chosen. The amount binds to the
+	// Credential Queries it is the price for (credential_ids), so a bank account
+	// cannot authorize the card price.
+	const credentialIds = queryIdsFor(order.offer).filter((id) => {
+		const total = cartFor(id, order.pricing).total.amount;
+		return body.amount === total.value && body.currency === total.currency;
+	});
+	if (credentialIds.length === 0) return json({ error: "amount_mismatch" }, 409);
+	const price = cartFor(credentialIds[0]!, order.pricing).total.amount;
 
 	const nonce = base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
 	const { publicKey, privateKey } = await generateKeyPair("ECDH-ES", { crv: "P-256", extractable: true });
@@ -79,12 +104,10 @@ async function signRequest(shopOrigin: string, body: Record<string, unknown>, de
 
 	// Lab control "Signed amount differs": a merchant bug that signs one dollar
 	// more than the total the user sees. The browser must refuse it.
-	const signedAmount = (body.lab as { fault?: unknown } | undefined)?.fault === "amount"
-		? { ...order.total, value: (Number(order.total.value) + 1).toFixed(2) }
-		: order.total;
-	const payment: PaymentTransactionData = { type: TRANSACTION_DATA_TYPE, credential_ids: ["card"], amount: signedAmount };
+	const signedAmount = (body.lab as { fault?: unknown } | undefined)?.fault === "amount" ? { ...price, value: (Number(price.value) + 1).toFixed(2) } : price;
+	const payment: PaymentTransactionData = { type: TRANSACTION_DATA_TYPE, credential_ids: credentialIds, amount: signedAmount };
 	const transactionData = [base64url.encode(JSON.stringify(payment))];
-	const attempt: Attempt = { nonce, encryptionKey: encryptionPrivate, transactionData, createdAt: Date.now() };
+	const attempt: Attempt = { nonce, encryptionKey: encryptionPrivate, transactionData, amount: signedAmount, credentialIds, createdAt: Date.now() };
 	if (!(await stub.addAttempt(attempt))) return json({ error: "order_closed" }, 409);
 
 	const host = new URL(shopOrigin).hostname;
@@ -95,7 +118,7 @@ async function signRequest(shopOrigin: string, body: Record<string, unknown>, de
 		response_mode: "dc_api.jwt",
 		nonce,
 		expected_origins: [shopOrigin],
-		dcql_query: CREDENTIAL_QUERY,
+		dcql_query: credentialQueryFor(order.offer),
 		transaction_data: transactionData,
 		client_metadata: {
 			jwks: { keys: [encryptionPublic] },
@@ -132,20 +155,27 @@ async function complete(shopOrigin: string, body: Record<string, unknown>, deps:
 		return json({ error: "cannot_decrypt" }, 400);
 	}
 
+	// One presentation, for a Credential Query the signed amount applies to.
 	let presentation: unknown;
+	let queryId: QueryId | undefined;
 	try {
 		const response = JSON.parse(new TextDecoder().decode(plaintext)) as { vp_token?: Record<string, unknown> };
-		presentation = (response.vp_token?.card as unknown[] | undefined)?.[0];
+		const answered = Object.keys(response.vp_token ?? {});
+		if (answered.length === 1 && attempt!.credentialIds.includes(answered[0] as QueryId)) {
+			queryId = answered[0] as QueryId;
+			presentation = (response.vp_token![queryId] as unknown[] | undefined)?.[0];
+		}
 	} catch {
 		// Falls through to no_presentation.
 	}
-	if (typeof presentation !== "string") return json({ error: "no_presentation" }, 400);
+	if (typeof presentation !== "string" || !queryId) return json({ error: "no_presentation" }, 400);
 
-	const query = CREDENTIAL_QUERY.credentials.find((q) => q.id === "card")!;
+	const query = QUERIES[queryId];
 	let verified;
 	try {
 		verified = await verifyPresentation(presentation, {
 			issuerKey: DEMO_ISSUER_PUBLIC_JWK,
+			vct: query.meta.vct_values[0]!,
 			nonce: attempt!.nonce,
 			audience: `origin:${shopOrigin}`,
 			transactionData: attempt!.transactionData,
@@ -162,5 +192,5 @@ async function complete(shopOrigin: string, body: Record<string, unknown>, deps:
 
 	const outcome = await stub.markPaid(verified.nonce!);
 	if (outcome !== "paid") return json({ error: outcome, lab }, 409);
-	return json({ status: "paid", amount: order.total, disclosed, undisclosed, checks, lab });
+	return json({ status: "paid", amount: attempt!.amount, paidWith: queryId, disclosed, undisclosed, checks, lab });
 }

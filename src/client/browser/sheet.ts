@@ -2,7 +2,7 @@
 // of a PaymentRequest (spec: "State diagram") and the "authorize a digital
 // credential payment" steps, and invokes the chosen wallet. The phone page
 // (phone.ts) draws it over the tab, as browser UI the page cannot reach.
-import { cardArtSvg } from "../../shared/card-art.ts";
+import { instrumentArtSvg } from "../../shared/card-art.ts";
 import { PAYMENT_METHOD, type Amount } from "../../shared/checkout.ts";
 import type {
 	DigitalCredentialSignedRequest,
@@ -142,7 +142,7 @@ async function selectInstrument(instrument: InstrumentRecord): Promise<void> {
 		instrumentHandle: handle,
 		...(metadata ? { metadata } : {}),
 	};
-	trace("methodchange", { methodDetails, card: instrument.displayName, wallet: WALLETS[instrument.wallet].name, instrumentId: instrument.instrumentId });
+	trace("methodchange", { methodDetails, instrument: instrument.displayName, wallet: WALLETS[instrument.wallet].name, instrumentId: instrument.instrumentId });
 	send({ type: "methodchange", methodName: PAYMENT_METHOD, methodDetails });
 	const update = await next("update");
 	if (update === "timeout" || s.selected?.handle !== handle) return;
@@ -354,7 +354,7 @@ function close(): void {
 // --- Rendering ---
 
 const money = (a: Amount) => new Intl.NumberFormat(undefined, { style: "currency", currency: a.currency }).format(Number(a.value));
-const artUrl = (r: InstrumentRecord) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cardArtSvg(r.art.network, r.art.last4))}`;
+const artUrl = (r: InstrumentRecord) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(instrumentArtSvg(r.art))}`;
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & Record<string, unknown> = {}, ...children: (Node | string | null)[]): HTMLElementTagNameMap[K] {
 	const el = document.createElement(tag);
@@ -427,7 +427,7 @@ function render(): void {
 	const status = h(
 		"div",
 		{ className: `status ${s.message?.kind ?? ""}`, role: s.message?.kind === "error" ? "alert" : "status", "aria-live": "polite" },
-		s.message?.text ?? STATUS[s.state] ?? (s.instruments.length && !s.selected ? "Choose a card to continue." : ""),
+		s.message?.text ?? STATUS[s.state] ?? (s.instruments.length && !s.selected ? (s.instruments.every((r) => r.art.kind === "card") ? "Choose a card to continue." : "Choose a card or account to continue.") : ""),
 	);
 	if (busy && s.state !== "DONE") status.prepend(h("span", { className: "spinner", "aria-hidden": "true" }));
 

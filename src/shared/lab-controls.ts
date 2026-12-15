@@ -46,3 +46,6 @@ export type CancelReply = "cancelled" | "access_denied";
 
 /** The shop page's URL parameter that names its fault (lab plumbing). */
 export const SHOP_FAULT_PARAM = "lab-fault";
+
+/** The shop page's URL parameter that names its checkout buttons, set by the scenario (lab plumbing). */
+export const SHOP_CHECKOUT_PARAM = "lab-checkout";

@@ -3,7 +3,7 @@
 // sign with it but never read it.
 import { exportJWK } from "jose";
 import { publicJwk } from "../../shared/sd-jwt.ts";
-import type { Card } from "../../shared/wallets.ts";
+import type { Instrument } from "../../shared/wallets.ts";
 
 const DB_NAME = "dcpm-lab-wallet";
 const STORE = "device";
@@ -11,7 +11,7 @@ const RECORD = "state";
 
 interface DeviceState {
 	keyPair: CryptoKeyPair;
-	/** SD-JWT VC per card id, each bound to keyPair.publicKey. */
+	/** SD-JWT VC per instrument id, each bound to keyPair.publicKey. */
 	credentials: Record<string, string>;
 }
 
@@ -57,12 +57,12 @@ async function deviceState(): Promise<DeviceState> {
 }
 
 /** Asks the demo issuer, through this wallet's provisioning endpoint, for a credential bound to the device key. */
-async function provision(card: Card, keyPair: CryptoKeyPair): Promise<string> {
+async function provision(instrument: Instrument, keyPair: CryptoKeyPair): Promise<string> {
 	const deviceKey = publicJwk(await exportJWK(keyPair.publicKey));
 	const response = await fetch("/api/provision", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ cardId: card.id, deviceKey }),
+		body: JSON.stringify({ instrumentId: instrument.id, deviceKey }),
 	});
 	if (!response.ok) throw new Error(`Provisioning failed (${response.status}).`);
 	const { credential } = (await response.json()) as { credential: string };
@@ -74,15 +74,15 @@ export interface HeldCredential {
 	deviceKey: CryptoKey;
 }
 
-/** The card's credential and the key it is bound to, provisioning it if the wallet has none yet. */
-export async function credentialFor(card: Card): Promise<HeldCredential> {
+/** The instrument's credential and the key it is bound to, provisioning it if the wallet has none yet. */
+export async function credentialFor(instrument: Instrument): Promise<HeldCredential> {
 	const state = await deviceState();
-	let credential = state.credentials[card.id];
+	let credential = state.credentials[instrument.id];
 	if (!credential) {
-		credential = await provision(card, state.keyPair);
-		// Re-read, so concurrent provisioning of another card is not lost.
+		credential = await provision(instrument, state.keyPair);
+		// Re-read, so concurrent provisioning of another instrument is not lost.
 		const latest = (await load()) ?? state;
-		latest.credentials[card.id] = credential;
+		latest.credentials[instrument.id] = credential;
 		await save(latest);
 	}
 	return { credential, deviceKey: state.keyPair.privateKey };
