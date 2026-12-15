@@ -11,11 +11,12 @@ In scope:
 - The Payment Request flow for `digital-credential-payment`: sheet, instrument selection (`paymentmethodchange`), Pay (`paymentauthorize`), the wallet's approval screen, and the `PaymentResponse`.
 - The trust boundaries between merchant page, browser, wallet and merchant server, and what data crosses each one.
 - Real cryptography on the wire (signed request, key-bound presentation, encrypted response).
-- Desktop Chrome first.
+- A mobile phone, emulated in a desktop browser: an Android phone running Chrome first (see "Phone emulation"). iOS with Safari is a planned second platform; the lab has a placeholder for it.
 
 Out of scope for now:
 
-- Mobile form factor and cross-device (phone wallet via QR) flows.
+- Desktop browsers (dropped on 2026-12-15 in favour of the phone emulation) and cross-device (phone wallet via QR) flows.
+- iOS and Safari, until the placeholder is filled in.
 - Real credential issuance (the demo issuer signs any lab card on request) and issuer trust beyond one pinned demo issuer key; card status and revocation.
 - Payment provider and card issuer authorization.
 - The `org-iso-mdoc` protocol; only `openid4vp-v1-signed` with `dc+sd-jwt` is used.
@@ -27,18 +28,26 @@ Each party is a separate origin under `dcpm-lab.loft70.net`, so the browser enfo
 
 | Origin | Role | Contents |
 |---|---|---|
-| `dcpm-lab.loft70.net` | Lab home | Scenario picker, explainer per scenario, inspector |
-| `shop.dcpm-lab.loft70.net` | Merchant | Store page using the spec's merchant code unchanged; signing and completion endpoints |
-| `browser.dcpm-lab.loft70.net` | Browser (user agent) stand-in | Payment sheet, DCPM state machine, instrument matching, `instrumentHandle`, signed-request checks, timeout |
+| `dcpm-lab.loft70.net` | Lab stage | The emulated phone, platform choice, scenario picker, explainer per scenario, inspector |
+| `shop.dcpm-lab.loft70.net` | Merchant | Mobile store page in the emulated browser's tab, using the spec's merchant code unchanged; signing and completion endpoints |
+| `browser.dcpm-lab.loft70.net` | Browser (user agent) stand-in | The phone's screen: system bars, browser toolbar, the tab, the payment sheet, DCPM state machine, instrument matching, `instrumentHandle`, signed-request checks, timeout |
 | `green-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
 | `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Green Wallet |
 
 How they connect:
 
-- The shop page loads a thin `PaymentRequest` polyfill. For the `digital-credential-payment` method it does nothing but exchange messages with a cross-origin iframe from `browser.dcpm-lab.loft70.net`, which renders the sheet. The merchant's script therefore cannot read the sheet's contents.
-- The browser stand-in opens the selected wallet in a frame on that wallet's own origin, styled as an operating-system dialog. Wallet keys are non-extractable WebCrypto keys stored on the wallet's origin.
-- Instrument records are pre-synchronized, as the spec expects. Choosing a scenario on the lab home pushes each wallet's records into the browser stand-in's cache; `show()` reads the cache and never calls a wallet.
-- Mock limitation: a real payment sheet is browser chrome that the page cannot cover or restyle. Here it is an iframe the merchant page could, in principle, tamper with. The mock does not attempt to prevent that. Because the sheet frame sits inside the shop page, wallet pages must also allow the shop origin in `frame-ancestors`, which checks every ancestor frame.
+- The lab stage (top-level page) draws the phone's hardware and embeds the browser stand-in as the phone's screen. The browser stand-in draws the system status bar, the browser toolbar and the navigation bar, and shows the shop in a "tab" iframe.
+- The shop page loads a thin `PaymentRequest` polyfill. For the `digital-credential-payment` method it does nothing but exchange messages with its parent frame, the browser stand-in, which draws the payment sheet over the tab. The sheet is a sibling of the tab, not part of it, so the merchant's script can neither read nor cover it, as with real browser chrome. The browser accepts a sheet request only from its tab's frame, and takes the merchant origin from the message's origin.
+- The browser stand-in opens the selected wallet in a frame on that wallet's own origin, covering the whole screen like an operating-system prompt. Wallet keys are non-extractable WebCrypto keys stored on the wallet's origin.
+- Instrument records are pre-synchronized, as the spec expects. Choosing a scenario on the lab stage pushes each wallet's records into the browser stand-in's cache; `show()` reads the cache and never calls a wallet.
+- Framing: the lab embeds the browser, which embeds the shop and the wallets. `frame-ancestors` checks every ancestor, so the browser allows the lab, and the shop and the wallets allow the browser and the lab. Opening the shop directly redirects to the lab stage.
+- Mock limitation: the status bar and navigation bar belong to the operating system, not the browser, but the browser stand-in draws them to keep the phone in one frame.
+
+## Phone emulation
+
+- The stage shows a phone at a fixed CSS viewport (412 x 915, a common Android size), scaled down to fit the window. On a narrow screen, such as a real phone, the hardware frame and emulated system bars are dropped and the screen fills the window.
+- Android first: a generic Android phone with a punch-hole camera, a Material 3 look and a gesture navigation bar. The browser looks like Chrome on Android: toolbar with the site's host and connection icon, tab switcher and menu, but no product logos. The payment sheet is a bottom sheet. The wallet appears as a system bottom sheet in the wallet's own colours, followed by a fingerprint prompt (the simulated "Verify it's you" step).
+- Platforms are a parameter (`platform=android|ios`) passed from the stage to the browser stand-in and on to the wallet. iOS is a placeholder for now: the stage offers it, and the phone shows that Safari on iOS is planned.
 
 ## Hosting
 
@@ -114,7 +123,7 @@ Spec gap surfaced in the inspector: the spec defines `canMakePayment()` behaviou
 
 ## Inspector
 
-A drawer on the shop page, loaded as an iframe from `dcpm-lab.loft70.net` and labelled as lab tooling, not part of the merchant. Every origin posts trace events to it with `postMessage`, and it checks each sender's origin. It shows:
+A panel on the lab stage, beside the phone, labelled as lab tooling, not part of the merchant. Every origin posts trace events to it with `postMessage`, and it checks each sender's origin. It shows:
 
 - a live four-lane sequence diagram (shop page, browser, wallet, shop server);
 - decoded payloads (request JWS, `transaction_data`, KB-JWT, response);
@@ -125,11 +134,12 @@ A drawer on the shop page, loaded as an iframe from `dcpm-lab.loft70.net` and la
 1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates). Done.
 2. Polyfill, sheet and state machine; Green Wallet; scenario 1 end to end. Done, with real request signing (ES256 with `x5c`) and an encrypted response (ECDH-ES JWE). `npm run e2e` checks it in Chrome.
 3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them. Done; `npm run e2e` also asserts every verification check and the disclosed claims.
-4. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync.
-5. Scenario 4 with fallback 4a.
-6. Inspector.
-7. Lab controls (authentication mode, error toggles).
+4. Phone emulation: lab stage with the phone, Chrome-on-Android browser stand-in with the sheet as a bottom sheet beside the tab, wallet as a system prompt, mobile shop page, iOS placeholder.
+5. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync.
+6. Scenario 4 with fallback 4a.
+7. Inspector.
+8. Lab controls (authentication mode, error toggles).
 
 ## Deferred
 
-- Mobile form factor, cross-device wallet flow, fallbacks 4b and 4c.
+- iOS and Safari, cross-device wallet flow, fallbacks 4b and 4c.

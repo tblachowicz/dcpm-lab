@@ -1,6 +1,7 @@
 // The wallet's ceremony: invoked by the browser for one chosen card, it checks
 // the merchant's signed request, shows the payment, authenticates the user,
-// and returns a response encrypted to the merchant.
+// and returns a response encrypted to the merchant. Drawn as the phone's
+// system prompt (Android: a bottom sheet, then a fingerprint prompt).
 import { CompactEncrypt, importJWK } from "jose";
 import { cardArtSvg } from "../../shared/card-art.ts";
 import type { Amount } from "../../shared/checkout.ts";
@@ -10,12 +11,16 @@ import { originFor } from "../../shared/sites.ts";
 import { NETWORK_NAMES, type Card } from "../../shared/wallets.ts";
 import { credentialFor, type HeldCredential } from "./credentials.ts";
 import { thisWallet, walletCards } from "./store.ts";
+import "@fontsource-variable/roboto";
 import "./wallet.css";
+import { platformFrom } from "../../shared/platforms.ts";
 import { RequestRejected, verifyRequest, type VerifiedRequest } from "./verify-request.ts";
 
 const wallet = thisWallet();
 const browserOrigin = originFor("browser", location.origin);
 document.documentElement.style.setProperty("--brand", wallet.color);
+// The phone's platform decides the look of the system prompt. Only Android exists so far.
+document.documentElement.dataset.platform = platformFrom(new URLSearchParams(location.search).get("platform"));
 
 window.addEventListener("message", (event: MessageEvent<PresentRequest>) => {
 	// Only the browser can invoke the wallet, and only once per page.
@@ -79,10 +84,11 @@ async function buildResponse(request: VerifiedRequest, held: HeldCredential, ori
 
 const money = (a: Amount) => new Intl.NumberFormat(undefined, { style: "currency", currency: a.currency }).format(Number(a.value));
 
-function dialog(content: string): HTMLElement {
+/** Shows one system sheet, replacing the previous one. Focus goes to the sheet, as on a touch screen; Tab reaches the buttons. */
+function sheet(content: string, className = ""): HTMLElement {
 	const root = document.getElementById("root")!;
-	root.innerHTML = `<div class="backdrop"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="wallet-title" tabindex="-1">
-		<header><span class="dot" aria-hidden="true"></span><span id="wallet-title">${wallet.name}</span></header>${content}</div></div>`;
+	root.innerHTML = `<div class="backdrop"><div class="dialog ${className}" role="dialog" aria-modal="true" aria-labelledby="wallet-title" tabindex="-1">
+		<header><span class="app-icon" aria-hidden="true">${escapeHtml(wallet.name[0]!)}</span><span id="wallet-title">${escapeHtml(wallet.name)}</span></header>${content}</div></div>`;
 	const el = root.querySelector<HTMLElement>(".dialog")!;
 	el.focus();
 	return el;
@@ -92,44 +98,69 @@ function escapeHtml(text: string): string {
 	return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function showApproval(request: VerifiedRequest, card: Card, origin: string): Promise<boolean> {
+const FINGERPRINT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+	<path d="M5.5 9.5a7 7 0 0 1 13 0"/><path d="M7 19.5c-1-1.6-1.5-3.4-1.5-5.5a6.5 6.5 0 0 1 13 0v.5"/>
+	<path d="M10 20.5c-.9-1.8-1.3-3.8-1.3-6a3.3 3.3 0 0 1 6.6 0c0 1.5.1 3 .7 4.5"/><path d="M12 14.5c0 2.3.6 4.4 1.8 6.3"/>
+	<path d="M6.5 5.5a9 9 0 0 1 11 0"/></g></svg>`;
+const CHECK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 12.5 4 4 8-9"/></svg>`;
+
+/** The approval sheet, then the fingerprint prompt. */
+async function showApproval(request: VerifiedRequest, card: Card, origin: string): Promise<boolean> {
+	return (await showConsent(request, card, origin)) && showFingerprint(request, origin);
+}
+
+function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
+	return new Promise((resolve) => {
+		el.querySelector('[data-action="cancel"]')?.addEventListener("click", () => resolve(false));
+		el.addEventListener("keydown", (e) => e.key === "Escape" && resolve(false));
+		el.querySelector('[data-action="confirm"]')?.addEventListener("click", () => (onConfirm ? onConfirm() : resolve(true)));
+		if (onConfirm) el.addEventListener("dcpm:verified", () => resolve(true));
+	});
+}
+
+function showConsent(request: VerifiedRequest, card: Card, origin: string): Promise<boolean> {
 	const shares = request.claims.map(([c]) => `<li>${escapeHtml(CLAIM_LABELS[c!] ?? c!)}</li>`).join("");
-	const el = dialog(`
+	const el = sheet(`
 		<p class="lead">Pay <strong>${escapeHtml(request.merchantHost)}</strong></p>
 		<p class="amount">${escapeHtml(money(request.amount))}</p>
 		<div class="card">${cardArtSvg(card.network, card.last4)}<span>${NETWORK_NAMES[card.network]} •••• ${card.last4}</span></div>
 		<div class="shares"><p>Shared with ${escapeHtml(new URL(origin).host)}:</p><ul>${shares}</ul></div>
-		<div class="auth" role="status" aria-live="polite"></div>
 		<footer>
 			<button class="secondary" data-action="cancel">Cancel</button>
-			<button class="primary" data-action="confirm"><span aria-hidden="true">\u{1F446}</span> Confirm with fingerprint</button>
+			<button class="primary" data-action="confirm">Continue</button>
 		</footer>`);
-	return new Promise((resolve) => {
-		const status = el.querySelector<HTMLElement>(".auth")!;
-		const buttons = el.querySelectorAll<HTMLButtonElement>("button");
-		el.querySelector('[data-action="cancel"]')!.addEventListener("click", () => resolve(false));
-		el.addEventListener("keydown", (e) => e.key === "Escape" && resolve(false));
-		el.querySelector('[data-action="confirm"]')!.addEventListener("click", () => {
-			// Simulated biometric check.
-			buttons.forEach((b) => (b.disabled = true));
-			status.textContent = "Verifying fingerprint…";
-			setTimeout(() => {
-				status.textContent = "✓ Verified";
-				status.classList.add("ok");
-				setTimeout(() => resolve(true), 500);
-			}, 900);
-		});
-		el.querySelector<HTMLButtonElement>('[data-action="confirm"]')!.focus();
+	return choice(el);
+}
+
+/** Stands in for the platform's biometric prompt. Tapping the icon is touching the sensor. */
+function showFingerprint(request: VerifiedRequest, origin: string): Promise<boolean> {
+	const el = sheet(`
+		<h2 class="prompt-title">Verify it's you</h2>
+		<p class="prompt-subtitle">Confirm paying ${escapeHtml(money(request.amount))} to ${escapeHtml(new URL(origin).host)}</p>
+		<button class="fingerprint" data-action="confirm" aria-label="Touch the fingerprint sensor">${FINGERPRINT_ICON}</button>
+		<p class="auth" role="status" aria-live="polite">Touch the fingerprint sensor</p>
+		<footer class="prompt-footer"><button class="text" data-action="cancel">Cancel</button></footer>`, "prompt");
+	const sensor = el.querySelector<HTMLButtonElement>(".fingerprint")!;
+	const status = el.querySelector<HTMLElement>(".auth")!;
+	return choice(el, () => {
+		if (sensor.disabled) return;
+		sensor.disabled = true;
+		sensor.classList.add("reading");
+		status.textContent = "Checking…";
+		setTimeout(() => {
+			sensor.classList.replace("reading", "ok");
+			sensor.innerHTML = CHECK_ICON;
+			status.textContent = "Verified";
+			status.classList.add("ok");
+			setTimeout(() => el.dispatchEvent(new Event("dcpm:verified")), 500);
+		}, 700);
 	});
 }
 
 function showRejected(reason: string): Promise<void> {
-	const el = dialog(`
+	const el = sheet(`
 		<p class="lead">This payment request can't be trusted</p>
 		<p class="reason">${escapeHtml(reason)}</p>
-		<footer><button class="primary" data-action="close">Close</button></footer>`);
-	return new Promise((resolve) => {
-		el.querySelector('[data-action="close"]')!.addEventListener("click", () => resolve());
-		el.querySelector<HTMLButtonElement>("button")!.focus();
-	});
+		<footer><button class="primary" data-action="confirm">Close</button></footer>`);
+	return choice(el).then(() => undefined);
 }

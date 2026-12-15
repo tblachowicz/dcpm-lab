@@ -20,12 +20,15 @@ export interface Deps {
  */
 const SHARED_PREFIXES = ["/assets/", "/@", "/node_modules/", "/src/"];
 
-/** Who may embed each site (spec: the sheet and the wallet are not merchant content). */
+/**
+ * Who may embed each site. The lab stage embeds the browser (the phone's
+ * screen), which embeds the shop in its tab and the wallets as system prompts.
+ * frame-ancestors checks every ancestor, so inner frames list the lab too.
+ */
 function frameAncestors(site: Site, origin: string): string {
-	if (site === "browser") return originFor("shop", origin);
-	// frame-ancestors checks every ancestor, and the lab's sheet is itself framed by
-	// the shop, so wallets must list the shop too. A real sheet is not page content.
-	if (site === "green-wallet" || site === "orange-wallet") return `${originFor("browser", origin)} ${originFor("shop", origin)}`;
+	const lab = originFor("lab", origin);
+	if (site === "browser") return lab;
+	if (site === "shop" || site === "green-wallet" || site === "orange-wallet") return `${originFor("browser", origin)} ${lab}`;
 	return "'none'";
 }
 

@@ -2,7 +2,11 @@
 // reads as a reference integration of the digital-credential-payment method.
 import { installPolyfill } from "../browser/polyfill.ts";
 import { CART, CREDENTIAL_QUERY } from "../../shared/checkout.ts";
+import { originFor } from "../../shared/sites.ts";
 import "./shop.css";
+
+// Lab plumbing, not merchant code: the shop runs in the emulated phone's browser tab.
+if (window.parent === window) location.replace(`${originFor("lab", location.origin)}/`);
 
 // Stands in for browser support of DCPM; see src/client/browser/polyfill.ts.
 installPolyfill();

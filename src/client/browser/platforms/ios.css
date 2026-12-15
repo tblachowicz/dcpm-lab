@@ -1,0 +1,5 @@
+/* Placeholder until the iOS and Safari emulation is built. */
+:root { color-scheme: light; font: 15px/1.45 -apple-system, system-ui, sans-serif; color: #1d1d1f; }
+html, body { margin: 0; height: 100%; background: #f2f2f7; }
+.ios-placeholder { height: 100%; display: grid; place-items: center; padding: 0 32px; box-sizing: border-box; text-align: center; color: #6e6e73; }
+.ios-placeholder .title { color: #1d1d1f; font-size: 20px; font-weight: 600; margin: 0 0 8px; }

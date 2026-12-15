@@ -83,13 +83,14 @@ describe("worker", () => {
 		expect(deps.requested()).toBe("/sites/browser/api/orders");
 	});
 
-	it("lets only the shop embed the sheet, and only the browser embed wallets", async () => {
+	it("lets the lab embed the phone, and the phone embed the shop and the wallets", async () => {
 		const csp = async (url: string) => (await handle(new Request(url), fakeDeps())).headers.get("content-security-policy");
-		expect(await csp("https://browser.dcpm-lab.loft70.net/sheet/")).toBe("frame-ancestors https://shop.dcpm-lab.loft70.net");
+		expect(await csp("https://browser.dcpm-lab.loft70.net/")).toBe("frame-ancestors https://dcpm-lab.loft70.net");
+		expect(await csp("https://shop.dcpm-lab.loft70.net/")).toBe("frame-ancestors https://browser.dcpm-lab.loft70.net https://dcpm-lab.loft70.net");
 		expect(await csp("https://green-wallet.dcpm-lab.loft70.net/present/")).toBe(
-			"frame-ancestors https://browser.dcpm-lab.loft70.net https://shop.dcpm-lab.loft70.net",
+			"frame-ancestors https://browser.dcpm-lab.loft70.net https://dcpm-lab.loft70.net",
 		);
-		expect(await csp("https://shop.dcpm-lab.loft70.net/")).toBe("frame-ancestors 'none'");
+		expect(await csp("https://dcpm-lab.loft70.net/")).toBe("frame-ancestors 'none'");
 	});
 
 	it("rejects unknown hosts", async () => {

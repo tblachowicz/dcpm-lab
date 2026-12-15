@@ -1,6 +1,7 @@
 // The payment sheet of the browser stand-in. It implements the DCPM sub-states
 // of a PaymentRequest (spec: "State diagram") and the "authorize a digital
-// credential payment" steps, and invokes the chosen wallet.
+// credential payment" steps, and invokes the chosen wallet. The phone page
+// (phone.ts) draws it over the tab, as browser UI the page cannot reach.
 import { cardArtSvg } from "../../shared/card-art.ts";
 import { PAYMENT_METHOD, type Amount } from "../../shared/checkout.ts";
 import type {
@@ -13,6 +14,7 @@ import type {
 	SheetToPage,
 	WalletToBrowser,
 } from "../../shared/protocol.ts";
+import type { Platform } from "../../shared/platforms.ts";
 import { originFor } from "../../shared/sites.ts";
 import { WALLETS, type InstrumentRecord } from "../../shared/wallets.ts";
 import { matchingQueryId, matchingRecords, metadataFor } from "./instruments.ts";
@@ -34,13 +36,33 @@ interface Session {
 	message: { text: string; kind: "info" | "error" } | null;
 }
 
+/** Where the phone page lets the sheet draw, and which messages come from its tab. */
+export interface SheetHost {
+	platform: Platform;
+	/** Layer over the tab for the sheet. */
+	root: HTMLElement;
+	/** Layer over the whole screen for the wallet's system prompt. */
+	systemLayer: HTMLElement;
+	/** True if the message was sent by the page in the tab. */
+	fromTab: (event: MessageEvent) => boolean;
+}
+
+let host: SheetHost;
 let session: Session | null = null;
 const waiters = new Map<string, (message: PageToSheet) => void>();
 
 // --- Messaging with the merchant page ---
 
-window.addEventListener("message", (event: MessageEvent<OpenSheet>) => {
-	if (session || event.data?.type !== "dcpm:open-sheet" || !event.ports[0]) return;
+export function startSheet(sheetHost: SheetHost): void {
+	host = sheetHost;
+	window.addEventListener("message", onOpen);
+	document.addEventListener("keydown", (e) => {
+		if (e.key === "Escape") cancel();
+	});
+}
+
+function onOpen(event: MessageEvent<OpenSheet>): void {
+	if (session || !host.fromTab(event) || event.data?.type !== "dcpm:open-sheet" || !event.ports[0]) return;
 	// The merchant's origin comes from the browser, not from anything the page says.
 	const port = event.ports[0];
 	session = {
@@ -55,8 +77,8 @@ window.addEventListener("message", (event: MessageEvent<OpenSheet>) => {
 	};
 	port.onmessage = (e: MessageEvent<PageToSheet>) => onPageMessage(e.data);
 	render();
-	document.querySelector<HTMLElement>(".sheet")?.focus();
-});
+	host.root.querySelector<HTMLElement>(".sheet")?.focus();
+}
 
 function send(message: SheetToPage): void {
 	session?.port.postMessage(message);
@@ -181,7 +203,7 @@ function invokeWallet(present: PresentRequest, instrument: InstrumentRecord): Pr
 	const frame = document.createElement("iframe");
 	frame.className = "wallet-frame";
 	frame.title = `${WALLETS[instrument.wallet].name} (credential manager)`;
-	frame.src = `${walletOrigin}/present/`;
+	frame.src = `${walletOrigin}/present/?platform=${host.platform}`;
 	return new Promise((resolve) => {
 		frame.addEventListener(
 			"load",
@@ -197,7 +219,7 @@ function invokeWallet(present: PresentRequest, instrument: InstrumentRecord): Pr
 			},
 			{ once: true },
 		);
-		document.body.append(frame);
+		host.systemLayer.append(frame);
 	});
 }
 
@@ -234,6 +256,8 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEle
 	return el;
 }
 
+const LOCK_ICON = `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>`;
+
 const STATUS: Partial<Record<State, string>> = {
 	AWAITING_PRICE_UPDATE: "Checking the price with the merchant…",
 	AUTHORIZING: "Contacting the merchant…",
@@ -243,7 +267,7 @@ const STATUS: Partial<Record<State, string>> = {
 };
 
 function render(): void {
-	const root = document.getElementById("root")!;
+	const root = host.root;
 	const s = session;
 	if (!s) {
 		root.replaceChildren();
@@ -297,10 +321,11 @@ function render(): void {
 	const sheet = h(
 		"div",
 		{ className: "sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "sheet-title", tabIndex: -1 },
+		h("div", { className: "handle", "aria-hidden": "true" }),
 		h(
 			"header",
 			{},
-			h("div", {}, h("h1", { id: "sheet-title" }, "Payment"), h("div", { className: "origin" }, h("span", { className: "lock", "aria-hidden": "true" }, "\u{1F512}"), new URL(s.merchantOrigin).host)),
+			h("div", {}, h("h1", { id: "sheet-title" }, "Payment"), h("div", { className: "origin" }, h("span", { className: "lock", "aria-hidden": "true", innerHTML: LOCK_ICON }), new URL(s.merchantOrigin).host)),
 			h("button", { "data-key": "close", className: "close", "aria-label": "Cancel payment", onclick: cancel, disabled: ["AUTHENTICATING", "PROCESSING", "DONE"].includes(s.state) }, "×"),
 		),
 		summary,
@@ -317,9 +342,7 @@ function render(): void {
 	const focusKey = document.activeElement?.getAttribute("data-key") ?? null;
 	// Animate the sheet in on first render only; later renders replace it in place.
 	if (!root.querySelector(".sheet")) sheet.classList.add("entering");
-	const wallet = document.querySelector(".wallet-frame");
 	root.replaceChildren(h("div", { className: "backdrop" }, sheet));
-	if (wallet) document.body.append(wallet);
 	// Keep keyboard focus stable across re-renders; after an error, land on Pay (spec: "Focus management").
 	const target = s.message?.kind === "error" && s.state === "READY" ? "pay" : focusKey;
 	const el = target ? sheet.querySelector<HTMLElement>(`[data-key="${target}"]`) : null;
@@ -327,6 +350,3 @@ function render(): void {
 	else sheet.focus();
 }
 
-document.addEventListener("keydown", (e) => {
-	if (e.key === "Escape") cancel();
-});

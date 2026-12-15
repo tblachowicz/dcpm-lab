@@ -1,8 +1,9 @@
 // A PaymentRequest stand-in for the digital-credential-payment method.
 //
 // In a real browser this is native code and the payment sheet is browser UI.
-// Here the sheet runs in a cross-origin iframe from the browser stand-in's
-// origin, so the merchant page cannot read it; this file only relays events.
+// Here the shop runs in the emulated phone's tab, a frame of the browser
+// stand-in (browser origin), which draws the sheet beside the tab. The merchant
+// page cannot read or cover it; this file only relays events to its parent.
 import { PAYMENT_METHOD, type Amount } from "../../shared/checkout.ts";
 import type {
 	DigitalCredentialMethodDetails,
@@ -143,7 +144,6 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 	#details: SheetDetails;
 	#state: "created" | "interactive" | "closed" = "created";
 	#port: MessagePort | null = null;
-	#frame: HTMLIFrameElement | null = null;
 	#settle: { resolve: (r: PaymentResponse) => void; reject: (e: Error) => void } | null = null;
 	#closed: (() => void) | null = null;
 
@@ -181,6 +181,10 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 		if (!navigator.userActivation?.isActive) {
 			return Promise.reject(new DOMException("show() needs a user gesture.", "SecurityError"));
 		}
+		// Outside the emulated phone there is no browser stand-in to draw the sheet.
+		if (window.parent === window) {
+			return Promise.reject(new DOMException("Open the shop in the dcpm-lab phone to pay.", "NotSupportedError"));
+		}
 		this.#state = "interactive";
 		return new Promise((resolve, reject) => {
 			this.#settle = { resolve, reject };
@@ -195,25 +199,12 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 	}
 
 	#openSheet(): void {
-		const browserOrigin = originFor("browser", location.origin);
-		const frame = document.createElement("iframe");
-		frame.src = `${browserOrigin}/sheet/`;
-		frame.title = "Payment sheet (browser stand-in)";
-		frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647;background:transparent;color-scheme:normal";
-		this.#frame = frame;
-		frame.addEventListener(
-			"load",
-			() => {
-				const channel = new MessageChannel();
-				this.#port = channel.port1;
-				this.#port.onmessage = (e: MessageEvent<SheetToPage>) => void this.#onMessage(e.data);
-				const open: OpenSheet = { type: "dcpm:open-sheet", requestId: this.id, credentialQuery: this.#credentialQuery, details: this.#details };
-				frame.contentWindow!.postMessage(open, browserOrigin, [channel.port2]);
-				frame.focus();
-			},
-			{ once: true },
-		);
-		document.body.append(frame);
+		const channel = new MessageChannel();
+		this.#port = channel.port1;
+		this.#port.onmessage = (e: MessageEvent<SheetToPage>) => void this.#onMessage(e.data);
+		const open: OpenSheet = { type: "dcpm:open-sheet", requestId: this.id, credentialQuery: this.#credentialQuery, details: this.#details };
+		// The target origin keeps the request from reaching anything but the browser stand-in.
+		window.parent.postMessage(open, originFor("browser", location.origin), [channel.port2]);
 	}
 
 	#send(message: PageToSheet): void {
@@ -282,8 +273,6 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 	#teardown(): void {
 		this.#port?.close();
 		this.#port = null;
-		this.#frame?.remove();
-		this.#frame = null;
 	}
 }
 
