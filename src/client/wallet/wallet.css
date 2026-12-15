@@ -48,3 +48,7 @@ button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; padding: 0; list-style: none; }
 .cards svg { width: 100%; height: auto; display: block; }
 .muted { color: #6e6e73; }
+
+/* The browser already authenticated the user (lab control "Browser verifies at Pay"). */
+.verified-by { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; color: #146c2e; font-size: 14px; }
+.verified-by svg { width: 20px; height: 20px; flex: none; }

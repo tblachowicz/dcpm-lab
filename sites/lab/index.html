@@ -21,6 +21,15 @@
       <div class="scenario-info" aria-live="polite"></div>
       <p class="muted">Tap <em>Buy now</em> in the shop, choose a card in the payment sheet, tap <em>Pay</em>, then confirm in the wallet.</p>
     </section>
+    <section aria-labelledby="controls-title">
+      <h2 id="controls-title">Lab controls</h2>
+      <h3 id="auth-title">Who verifies the user</h3>
+      <div class="auth-modes" role="radiogroup" aria-labelledby="auth-title"></div>
+      <p class="auth-info control-info" aria-live="polite"></p>
+      <h3><label for="fault">What goes wrong</label></h3>
+      <select id="fault" class="faults"></select>
+      <p class="fault-info control-info" aria-live="polite"></p>
+    </section>
     <section aria-labelledby="parties-title">
       <h2 id="parties-title">Parties</h2>
       <ul class="parties">

@@ -6,7 +6,7 @@ import type { SetCards, SyncRecords, SyncReply } from "../../shared/protocol.ts"
 import { originFor } from "../../shared/sites.ts";
 import { CARDS, instrumentRecord, type Card } from "../../shared/wallets.ts";
 import { credentialFor } from "./credentials.ts";
-import { storeCards, thisWallet } from "./store.ts";
+import { storeCancelReply, storeCards, storeTrustedBrowserKey, thisWallet } from "./store.ts";
 
 const wallet = thisWallet();
 const labOrigin = originFor("lab", location.origin);
@@ -25,8 +25,11 @@ function pushRecords(cards: Card[]): Promise<void> {
 				channel.port1.onmessage = (e: MessageEvent<SyncReply>) => {
 					channel.port1.close();
 					frame.remove();
-					if (e.data.ok) resolve();
-					else reject(new Error(e.data.error));
+					if (!e.data.ok) return reject(new Error(e.data.error));
+					// The browser this wallet syncs with is the one it trusts to authenticate the user.
+					const key = e.data.attestationKey;
+					if (key?.kty === "EC" && key.crv === "P-256" && !("d" in key)) storeTrustedBrowserKey(key);
+					resolve();
 				};
 				const message: SyncRecords = { type: "dcpm:sync-records", records: cards.map((c) => instrumentRecord(wallet.site, c)) };
 				frame.contentWindow!.postMessage(message, browserOrigin, [channel.port2]);
@@ -50,6 +53,7 @@ window.addEventListener("message", (event: MessageEvent<SetCards>) => {
 	void (async () => {
 		try {
 			storeCards(cards as Card[]);
+			storeCancelReply(event.data.cancelReply === "access_denied" ? "access_denied" : "cancelled");
 			await Promise.all((cards as Card[]).map(credentialFor));
 			await pushRecords(cards as Card[]);
 			reply({ ok: true });

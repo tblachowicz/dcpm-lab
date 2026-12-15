@@ -5,6 +5,7 @@
 import type { SyncRecords, SyncReply } from "../../shared/protocol.ts";
 import { originFor, siteForHost } from "../../shared/sites.ts";
 import type { InstrumentRecord, Network, WalletSite } from "../../shared/wallets.ts";
+import { attestationPublicKey } from "./attestation.ts";
 import { storeWalletRecords } from "./instruments.ts";
 
 const NETWORKS: readonly Network[] = ["mastercard", "visa"];
@@ -38,5 +39,8 @@ window.addEventListener("message", (event: MessageEvent<SyncRecords>) => {
 		return reply({ ok: false, error: "Every record must be a well-formed card record of the sending wallet." });
 	}
 	storeWalletRecords(wallet, records);
-	reply({ ok: true });
+	attestationPublicKey().then(
+		(attestationKey) => reply({ ok: true, attestationKey }),
+		() => reply({ ok: true }),
+	);
 });

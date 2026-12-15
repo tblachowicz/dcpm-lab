@@ -1,5 +1,6 @@
 // End-to-end smoke test in a real Chrome, on the lab stage's emulated Android
-// phone: shop -> payment sheet -> wallet -> fingerprint -> paid, per scenario.
+// phone: shop -> payment sheet -> wallet -> fingerprint -> paid, per scenario,
+// and each lab control.
 //
 //   node scripts/e2e.mjs [lab-url] [screenshot-dir] [cases, e.g. 1,3,1c]
 //
@@ -9,7 +10,7 @@ import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
-const only = (process.argv[4] ?? "1,2,3,4,1c").split(",");
+const only = (process.argv[4] ?? "1,2,3,4,1c,browser-auth,decline,amount,wallet-cancel,access-denied,timeout").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -19,7 +20,9 @@ const VISA_ORANGE = { ...VISA_GREEN, wallet: "orange-wallet" };
 
 /**
  * Test cases: the scenario, how many cards the sheet lists, and the cards the
- * test taps in order (the last one pays). With no taps, the user cancels.
+ * test taps in order (the last one pays). With no taps, the user cancels the
+ * sheet. Lab controls: auth (who verifies the user) and fault; `after` says
+ * what happens once the user taps Pay, if not a payment.
  */
 const CASES = {
 	1: { scenario: "1", listed: 1, taps: [MASTERCARD] },
@@ -29,6 +32,20 @@ const CASES = {
 	4: { scenario: "4", listed: 0, taps: [] },
 	// Cards, but the user cancels: the merchant must see exactly what it sees in case 4.
 	"1c": { scenario: "1", listed: 1, taps: [] },
+	// Lab controls.
+	"browser-auth": { scenario: "1", listed: 1, taps: [MASTERCARD], auth: "browser" },
+	decline: { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "decline", after: "declined" },
+	amount: { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "amount", after: "security-error" },
+	"wallet-cancel": { scenario: "1", listed: 1, taps: [MASTERCARD], after: "wallet-cancel" },
+	"access-denied": { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "access-denied", after: "wallet-cancel" },
+	timeout: { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "timeout", after: "timeout" },
+};
+
+/** The inspector's steps once the user has tapped Pay, for each `after`. */
+const AFTER_PAY = {
+	declined: ["authorize", "declined", "returned", "rejected"],
+	"security-error": ["authorize", "sign", "signed", "respond", "validated", "rejected"],
+	timeout: ["authorize", "sign", "returned", "rejected"],
 };
 const cancelled = {};
 
@@ -57,11 +74,12 @@ async function inspectorSteps(page) {
 }
 
 /** The steps a paying checkout reports, with one methodchange/update pair per card tapped. */
-function payingSteps(taps) {
+function payingSteps(taps, browserAuth = false) {
 	return [
 		"pr.created",
 		"sheet.opened",
 		...taps.flatMap(() => ["methodchange", "update"]),
+		...(browserAuth ? ["ua.authenticated"] : []),
 		"authorize",
 		"sign",
 		"signed",
@@ -69,6 +87,7 @@ function payingSteps(taps) {
 		"validated",
 		"invoke",
 		"wallet.verified",
+		...(browserAuth ? ["wallet.attestation"] : []),
 		"wallet.approved",
 		"wallet.presented",
 		"wallet.response",
@@ -103,6 +122,8 @@ async function run(id, page) {
 
 	const url = new URL(labUrl);
 	url.searchParams.set("scenario", scenario.scenario);
+	url.searchParams.set("auth", scenario.auth ?? "wallet");
+	url.searchParams.set("fault", scenario.fault ?? "none");
 	await page.goto(url.href, { waitUntil: "networkidle0" });
 	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser.") && u.pathname === "/");
 	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
@@ -141,6 +162,15 @@ async function run(id, page) {
 	}
 	await shot("card-selected");
 	await phone.click('[data-key="pay"]');
+	if (scenario.after) return afterPay(id, scenario, page, phone, shop, fail, shot);
+
+	if (scenario.auth === "browser") {
+		// The browser's own fingerprint prompt, at Pay.
+		await phone.waitForSelector(".biometric .fingerprint");
+		await settled(phone);
+		await shot("browser-fingerprint");
+		await phone.click(".biometric .fingerprint");
+	}
 
 	const paying = scenario.taps.at(-1);
 	const wallet = await frameAt(page, (u) => u.pathname.startsWith("/present/"));
@@ -148,11 +178,17 @@ async function run(id, page) {
 	await wallet.waitForSelector('[data-action="confirm"]', { timeout: 15_000 });
 	await settled(wallet);
 	await shot("wallet-approval");
-	await wallet.click('[data-action="confirm"]');
-	await wallet.waitForSelector(".fingerprint");
-	await settled(wallet);
-	await shot("wallet-fingerprint");
-	await wallet.click(".fingerprint");
+	if (scenario.auth === "browser") {
+		// The wallet verified the browser's attestation: it shows so, and asks for no fingerprint.
+		if (!(await wallet.$(".verified-by"))) fail("the wallet does not say the browser verified the user");
+		await wallet.click('[data-action="confirm"]');
+	} else {
+		await wallet.click('[data-action="confirm"]');
+		await wallet.waitForSelector(".fingerprint");
+		await settled(wallet);
+		await shot("wallet-fingerprint");
+		await wallet.click(".fingerprint");
+	}
 
 	await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 20_000 });
 	await new Promise((r) => setTimeout(r, 1500));
@@ -182,7 +218,7 @@ async function run(id, page) {
 	// The inspector: every step, in order, filed under the right lanes.
 	await page.waitForFunction(() => document.querySelector('.inspector .row[data-step="completed"]'), { timeout: 5_000 }).catch(() => {});
 	const steps = await inspectorSteps(page);
-	const expected = payingSteps(scenario.taps);
+	const expected = payingSteps(scenario.taps, scenario.auth === "browser");
 	if (steps.join() !== expected.join()) fail(`inspector shows ${steps.join(" -> ")}\n  expected ${expected.join(" -> ")}`);
 	const walletLane = await page.$eval('.inspector [data-lane="wallet"]', (el) => el.textContent);
 	const walletName = paying.wallet === "green-wallet" ? "Green Wallet" : "Orange Wallet";
@@ -209,6 +245,58 @@ async function run(id, page) {
 	}
 }
 
+/** What follows Pay under a fault, or when the user cancels in the wallet. */
+async function afterPay(id, scenario, page, phone, shop, fail, shot) {
+	const sheetMessage = () => phone.$eval(".sheet .status", (el) => el.textContent);
+	const waitForMessage = async (text, timeout) => {
+		await phone.waitForFunction((t) => document.querySelector(".sheet .status")?.textContent?.includes(t), { timeout }, text);
+		await shot("sheet-message");
+	};
+	let expected = AFTER_PAY[scenario.after];
+
+	if (scenario.after === "declined") {
+		// Spec: decline() shows the merchant's reason and returns the sheet to ready.
+		await waitForMessage("Unable to process payment. Please try again.", 10_000);
+	} else if (scenario.after === "timeout") {
+		// The browser's 30-second authorization timeout.
+		await waitForMessage("took too long", 40_000);
+	} else if (scenario.after === "wallet-cancel") {
+		const wallet = await frameAt(page, (u) => u.pathname.startsWith("/present/"));
+		await wallet.waitForSelector('[data-action="cancel"]', { timeout: 15_000 });
+		await settled(wallet);
+		await wallet.click('[data-action="cancel"]');
+		await waitForMessage("Payment cancelled in Green Wallet", 10_000);
+		const walletAnswer = scenario.fault === "access-denied" ? "wallet.response" : "wallet.cancelled";
+		expected = ["authorize", "sign", "signed", "respond", "validated", "invoke", "wallet.verified", walletAnswer, "returned", "rejected"];
+	}
+
+	if (scenario.after === "security-error") {
+		// Spec: a signed amount that differs from the total closes the sheet with a SecurityError; no wallet is called.
+		await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 15_000 });
+		if (page.frames().some((f) => URL.parse(f.url())?.pathname.startsWith("/present/"))) fail("a wallet was called");
+	} else {
+		if (!(await phone.$('[data-key="pay"]:not([disabled])'))) fail(`Pay is not enabled again after "${await sheetMessage()}"`);
+		await phone.click('[data-key="cancel"]');
+		await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 10_000 });
+	}
+
+	const result = await shop.$eval("#result", (el) => el.textContent);
+	const log = await merchantConsole(shop);
+	console.log(`Case ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
+	const wanted = scenario.after === "security-error" ? "Payment failed (SecurityError)." : "Checkout cancelled.";
+	if (result !== wanted) fail(`unexpected result: ${result}, expected ${wanted}`);
+	cancelled[id] = log;
+
+	await page.waitForFunction(() => document.querySelector('.inspector .row[data-step="rejected"]'), { timeout: 5_000 }).catch(() => {});
+	const steps = await inspectorSteps(page);
+	const all = ["pr.created", "sheet.opened", "methodchange", "update", ...expected];
+	if (steps.join() !== all.join()) fail(`inspector shows ${steps.join(" -> ")}\n  expected ${all.join(" -> ")}`);
+	await shot("inspector");
+}
+
+/** The merchant console with what is fresh per checkout (handle, signed request) masked, to compare two checkouts. */
+const comparable = (log) => JSON.stringify(log, (k, v) => (k === "instrumentHandle" || k === "request" ? `<${k}>` : v));
+
 const page = await browser.newPage();
 page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
 page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -229,6 +317,10 @@ try {
 	// sheet" and "the user cancels" are indistinguishable to the merchant.
 	if (cancelled["4"] && cancelled["1c"] && JSON.stringify(cancelled["4"]) !== JSON.stringify(cancelled["1c"])) {
 		problems.push(`the merchant can tell "no card" from "cancelled":\n${JSON.stringify(cancelled["4"])}\n${JSON.stringify(cancelled["1c"])}`);
+	}
+	// Spec: a cancelled wallet ceremony and an OpenID4VP access_denied answer look the same to the merchant.
+	if (cancelled["wallet-cancel"] && cancelled["access-denied"] && comparable(cancelled["wallet-cancel"]) !== comparable(cancelled["access-denied"])) {
+		problems.push(`the merchant can tell a wallet cancel from access_denied:\n${comparable(cancelled["wallet-cancel"])}\n${comparable(cancelled["access-denied"])}`);
 	}
 } finally {
 	await browser.close();

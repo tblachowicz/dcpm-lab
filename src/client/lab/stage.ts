@@ -3,6 +3,7 @@
 // hardware and emulated system bars are dropped and the screen fills the window.
 import { PHONE_VIEWPORT, PLATFORMS, platformFrom, type Platform } from "../../shared/platforms.ts";
 import type { SetCards, SyncReply } from "../../shared/protocol.ts";
+import { AUTH_MODES, authModeFrom, FAULTS, faultFrom, SHOP_FAULT_PARAM, type AuthMode, type Fault } from "../../shared/lab-controls.ts";
 import { originFor, type Site } from "../../shared/sites.ts";
 import { DEFAULT_SCENARIO, NETWORK_NAMES, SCENARIOS, scenarioFrom, WALLET_SITES, WALLETS, type ScenarioId, type WalletSite } from "../../shared/wallets.ts";
 import { startInspector } from "./inspector.ts";
@@ -28,16 +29,29 @@ const preparing = document.querySelector<HTMLElement>(".preparing")!;
 const syncFrames = document.querySelector<HTMLElement>(".sync-frames")!;
 const inspector = startInspector(document.querySelector<HTMLElement>(".inspector")!);
 
-let platform = platformFrom(new URLSearchParams(location.search).get("platform"));
-let scenario: ScenarioId = scenarioFrom(new URLSearchParams(location.search).get("scenario")) ?? scenarioFrom(localStorage.getItem(SCENARIO_KEY)) ?? DEFAULT_SCENARIO;
+const AUTH_KEY = "dcpm-lab:auth";
+const FAULT_KEY = "dcpm-lab:fault";
+const authChoices = document.querySelector<HTMLElement>(".auth-modes")!;
+const faultChoice = document.querySelector<HTMLSelectElement>(".faults")!;
+const query = new URLSearchParams(location.search);
+
+let platform = platformFrom(query.get("platform"));
+let scenario: ScenarioId = scenarioFrom(query.get("scenario")) ?? scenarioFrom(localStorage.getItem(SCENARIO_KEY)) ?? DEFAULT_SCENARIO;
+let auth: AuthMode = authModeFrom(query.get("auth")) ?? authModeFrom(localStorage.getItem(AUTH_KEY)) ?? "wallet";
+let fault: Fault = faultFrom(query.get("fault")) ?? faultFrom(localStorage.getItem(FAULT_KEY)) ?? "none";
+/** Faults the shop plays out; access-denied is the wallets'. */
+const SHOP_FAULTS: Fault[] = ["decline", "timeout", "amount"];
 
 function load(): void {
 	const url = new URL("/", originFor("browser", location.origin));
 	url.searchParams.set("platform", platform);
 	if (narrow.matches) url.searchParams.set("bars", "0");
+	if (auth === "browser") url.searchParams.set("auth", auth);
 	// Pass the shop's URL on, so a link into the stage can open another page in the tab.
-	const tab = new URLSearchParams(location.search).get("url");
-	if (tab) url.searchParams.set("url", tab);
+	const shopOrigin = originFor("shop", location.origin);
+	const tab = new URL(new URLSearchParams(location.search).get("url") ?? "/", shopOrigin);
+	if (tab.origin === shopOrigin && SHOP_FAULTS.includes(fault)) tab.searchParams.set(SHOP_FAULT_PARAM, fault);
+	if (tab.href !== `${shopOrigin}/`) url.searchParams.set("url", tab.href);
 	inspector.clear();
 	screen.src = url.href;
 	device.dataset.platform = platform;
@@ -80,7 +94,7 @@ function setCards(wallet: WalletSite, cardIds: string[]): Promise<void> {
 					if (e.data.ok) resolve();
 					else reject(new Error(e.data.error));
 				};
-				const message: SetCards = { type: "dcpm:set-cards", cardIds };
+				const message: SetCards = { type: "dcpm:set-cards", cardIds, cancelReply: fault === "access-denied" ? "access_denied" : "cancelled" };
 				frame.contentWindow!.postMessage(message, walletOrigin, [channel.port2]);
 			},
 			{ once: true },
@@ -99,24 +113,34 @@ function describeScenario(): void {
 	for (const button of scenarioChoices.querySelectorAll<HTMLButtonElement>("button")) {
 		button.setAttribute("aria-checked", String(button.value === scenario));
 	}
+	for (const button of authChoices.querySelectorAll<HTMLButtonElement>("button")) {
+		button.setAttribute("aria-checked", String(button.value === auth));
+	}
+	document.querySelector(".auth-info")!.textContent = AUTH_MODES[auth].detail;
+	faultChoice.value = fault;
+	document.querySelector(".fault-info")!.textContent = FAULTS[fault].detail;
 }
 
-/** Sets up the scenario in every wallet, then reloads the phone so checkout starts fresh. */
+const controls = () => [...scenarioChoices.querySelectorAll("button"), ...authChoices.querySelectorAll("button"), faultChoice];
+
+/** Sets up the scenario and lab controls in every wallet, then reloads the phone so checkout starts fresh. */
 async function applyScenario(): Promise<void> {
 	describeScenario();
 	preparing.hidden = false;
 	preparing.textContent = "Setting up the scenario…";
-	scenarioChoices.querySelectorAll("button").forEach((b) => (b.disabled = true));
+	controls().forEach((c) => (c.disabled = true));
 	try {
 		const cards = SCENARIOS[scenario].cards;
 		await Promise.all(WALLET_SITES.map((w) => setCards(w, cards[w].map((c) => c.id))));
 		localStorage.setItem(SCENARIO_KEY, scenario);
+		localStorage.setItem(AUTH_KEY, auth);
+		localStorage.setItem(FAULT_KEY, fault);
 		preparing.hidden = true;
 		load();
 	} catch (e) {
 		preparing.textContent = `Could not set up the scenario: ${(e as Error).message}`;
 	} finally {
-		scenarioChoices.querySelectorAll("button").forEach((b) => (b.disabled = false));
+		controls().forEach((c) => (c.disabled = false));
 	}
 }
 
@@ -134,6 +158,30 @@ for (const s of Object.values(SCENARIOS)) {
 	});
 	scenarioChoices.append(button);
 }
+
+for (const [id, mode] of Object.entries(AUTH_MODES) as [AuthMode, (typeof AUTH_MODES)[AuthMode]][]) {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.role = "radio";
+	button.value = id;
+	button.textContent = mode.title;
+	button.addEventListener("click", () => {
+		if (id === auth) return;
+		auth = id;
+		setParam("auth", auth);
+		void applyScenario();
+	});
+	authChoices.append(button);
+}
+
+for (const [id, f] of Object.entries(FAULTS) as [Fault, (typeof FAULTS)[Fault]][]) {
+	faultChoice.append(new Option(f.title, id));
+}
+faultChoice.addEventListener("change", () => {
+	fault = faultFrom(faultChoice.value) ?? "none";
+	setParam("fault", fault);
+	void applyScenario();
+});
 
 for (const info of Object.values(PLATFORMS)) {
 	const button = document.createElement("button");

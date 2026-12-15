@@ -3,7 +3,7 @@
 import { installPolyfill } from "../browser/polyfill.ts";
 import { CART, CREDENTIAL_QUERY } from "../../shared/checkout.ts";
 import { originFor } from "../../shared/sites.ts";
-import { tracedPost, withoutLab } from "./lab-trace.ts";
+import { labFault, tracedPost, withoutLab } from "./lab-trace.ts";
 import "./shop.css";
 
 // Lab plumbing, not merchant code: the shop runs in the emulated phone's browser tab.
@@ -11,6 +11,9 @@ if (window.parent === window) location.replace(`${originFor("lab", location.orig
 
 // Stands in for browser support of DCPM; see src/client/browser/polyfill.ts.
 installPolyfill();
+
+// Lab control "Merchant declines": the shop's fraud check fires on every checkout.
+const fraudDetected = labFault() === "decline";
 
 const log = document.getElementById("log")!;
 const result = document.getElementById("result")!;
@@ -62,6 +65,13 @@ buy.addEventListener("click", async () => {
 
 	(request as unknown as { onpaymentauthorize: (event: PaymentAuthorizeEventLike) => void }).onpaymentauthorize = (event) => {
 		note("paymentauthorize", { total: event.total });
+		if (fraudDetected) {
+			// decline() must be called synchronously during dispatch.
+			// Use it when the merchant already knows it cannot proceed.
+			event.decline("Unable to process payment. Please try again.");
+			note("decline()", { reason: "Unable to process payment. Please try again." });
+			return;
+		}
 		// The server builds and signs the request from its own order state.
 		const signedRequestPromise = orderPromise
 			.then(({ orderId }) => postJson("/api/sign-presentation-request", { orderId, amount: event.total.value, currency: event.total.currency }))

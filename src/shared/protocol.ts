@@ -1,6 +1,8 @@
 // Messages between the parties. Each hop runs over a MessagePort handed over
 // in a single postMessage, so the receiver can check the sender's origin once.
+import type { JWK } from "jose";
 import type { Amount, LineItem } from "./checkout.ts";
+import type { CancelReply } from "./lab-controls.ts";
 
 // --- Merchant page (PaymentRequest polyfill) <-> browser payment sheet ---
 
@@ -71,6 +73,11 @@ export interface PresentRequest {
 	total: Amount;
 	/** Opaque, wallet-scoped id of the instrument the user chose. */
 	instrumentId: string;
+	/**
+	 * Present if the browser authenticated the user at Pay: its attestation,
+	 * bound to this request (src/shared/ua-attestation.ts).
+	 */
+	uaAttestation?: string;
 }
 
 export type WalletToBrowser =
@@ -84,6 +91,8 @@ export type WalletToBrowser =
 export interface SetCards {
 	type: "dcpm:set-cards";
 	cardIds: string[];
+	/** How the wallet reports a cancelled ceremony (lab control). */
+	cancelReply?: CancelReply;
 }
 
 /**
@@ -96,4 +105,10 @@ export interface SyncRecords {
 	records: unknown[];
 }
 
-export type SyncReply = { ok: true } | { ok: false; error: string };
+/**
+ * The browser's sync page answers with its attestation key, so the wallet can
+ * verify authentications the browser collects (the lab's stand-in for the
+ * platform-defined trust the spec leaves open). The wallet's own sync page
+ * answers the lab stage without it.
+ */
+export type SyncReply = { ok: true; attestationKey?: JWK } | { ok: false; error: string };

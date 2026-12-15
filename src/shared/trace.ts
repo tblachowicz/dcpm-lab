@@ -22,6 +22,9 @@ export type StepId =
 	// Browser
 	| "sheet.opened"
 	| "methodchange"
+	| "ua.authenticated"
+	| "ua.cancelled"
+	| "returned"
 	| "authorize"
 	| "validated"
 	| "invoke"
@@ -29,6 +32,7 @@ export type StepId =
 	| "rejected"
 	// Wallet
 	| "wallet.verified"
+	| "wallet.attestation"
 	| "wallet.rejected"
 	| "wallet.approved"
 	| "wallet.presented"

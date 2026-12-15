@@ -144,6 +144,28 @@ const STEPS: Record<StepId, Step> = {
 		explain: "The merchant confirms or changes the total for the selected card.",
 		payloads: (d) => [{ label: "details", value: d.details }],
 	},
+	"ua.authenticated": {
+		from: "browser",
+		label: () => "Verifies the user at Pay",
+		explain:
+			"Lab control \"Browser verifies at Pay\": the browser collects the user's fingerprint at the Pay affordance, before it fires paymentauthorize. It will attest this to the wallet (spec: \"Credential manager requirements\"; how the attestation travels is an open issue).",
+		merchant: () => ["Nothing: authentication never reaches the page"],
+		browser: () => ["The fingerprint check, which never leaves the phone"],
+	},
+	"ua.cancelled": {
+		from: "browser",
+		label: () => "User cancels the fingerprint prompt",
+		explain: "The user dismissed the browser's fingerprint prompt. No paymentauthorize event fires; the sheet stays ready.",
+		merchant: () => ["Nothing"],
+	},
+	returned: {
+		from: "browser",
+		label: (d) => `Back to READY: ${d.message}`,
+		explain:
+			"The sheet shows a message and re-enables Pay; show() stays pending (spec: \"return to ready with a message\"). This follows a decline(), a rejected or timed-out respondWith() promise, or a cancelled wallet ceremony, including an OpenID4VP access_denied answer.",
+		merchant: () => ["Nothing new: show() stays pending, and the page cannot tell which of these happened unless it caused it"],
+		browser: (d) => [`Shown to the user: ${d.message}`],
+	},
 	authorize: {
 		from: "browser",
 		to: "shop",
@@ -196,7 +218,21 @@ const STEPS: Record<StepId, Step> = {
 		explain:
 			"The browser calls only the wallet that holds the chosen card, passing the merchant's request unchanged, the origin of the page that made it, and the total it showed.",
 		merchant: () => ["Not which wallet was asked"],
-		wallet: (d) => [`Origin, as the browser saw it: ${d.origin}`, `Total shown in the sheet: ${money(d.total)}`, `Which of its cards: ${d.instrumentId}`],
+		wallet: (d) => [
+			`Origin, as the browser saw it: ${d.origin}`,
+			`Total shown in the sheet: ${money(d.total)}`,
+			`Which of its cards: ${d.instrumentId}`,
+			...(d.uaAttestation ? ["The browser's attestation that it verified the user"] : []),
+		],
+		payloads: (d) => jws("Browser's authentication attestation", d.uaAttestation),
+	},
+	"wallet.attestation": {
+		from: "wallet",
+		label: (d) => (d.ok ? "Accepts the browser's attestation" : "Rejects the attestation, verifies itself"),
+		explain:
+			"The wallet may skip its own authentication only if the attestation comes from a browser it trusts and is bound to the current request; otherwise it must authenticate the user itself (spec: \"Credential manager requirements\"). Here it checks the browser's signature, the request hash, origin, card, amount and age.",
+		wallet: (d) => (d.ok ? ["Signed by the browser it trusts", "Bound to this request, origin, card and amount", "Recent"] : [String(d.reason)]),
+		payloads: (d) => jws("Attestation", d.attestation),
 	},
 	"wallet.verified": {
 		from: "wallet",
@@ -213,9 +249,10 @@ const STEPS: Record<StepId, Step> = {
 	},
 	"wallet.approved": {
 		from: "wallet",
-		label: () => "User approves, fingerprint",
-		explain: "The wallet showed the merchant, the amount, the card and the claims to share; the user approved and verified with a fingerprint.",
-		wallet: (d) => [`Card: ${d.card}`, "The fingerprint check, which never leaves the phone"],
+		label: (d) => (d.authenticatedBy === "browser" ? "User approves (verified by the browser)" : "User approves, fingerprint"),
+		explain:
+			"The wallet showed the merchant, the amount, the card and the claims to share, and the user approved. Its ceremony remains the authoritative consent moment for what is released, whoever authenticated the user.",
+		wallet: (d) => [`Card: ${d.card}`, d.authenticatedBy === "browser" ? `User verified by: ${d.browserName}, at Pay` : "User verified by: the wallet's fingerprint prompt"],
 	},
 	"wallet.presented": {
 		from: "wallet",
@@ -228,10 +265,11 @@ const STEPS: Record<StepId, Step> = {
 	"wallet.response": {
 		from: "wallet",
 		to: "browser",
-		label: () => "Encrypted response (JWE)",
-		explain: "The presentation is encrypted to the merchant's one-time key (ECDH-ES, A128GCM).",
-		browser: () => ["Only ciphertext: the browser cannot read the card claims"],
-		payloads: (d) => jweHeader(d.response),
+		label: (d) => (d.error ? `Error response: ${d.error}` : "Encrypted response (JWE)"),
+		explain:
+			"The presentation is encrypted to the merchant's one-time key (ECDH-ES, A128GCM). An OpenID4VP wallet reports an error, such as access_denied when the user declines, as a successful response with an error code instead.",
+		browser: (d) => (d.error ? [`The error code ${d.error}, which it never passes to the merchant`] : ["Only ciphertext: the browser cannot read the card claims"]),
+		payloads: (d) => (d.error ? [{ label: "Response", value: d }] : jweHeader(d.response)),
 	},
 	"wallet.cancelled": {
 		from: "wallet",

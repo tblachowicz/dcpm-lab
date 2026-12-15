@@ -118,8 +118,22 @@ Spec gap: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInst
 
 ## Lab controls
 
-- Authentication: wallet authenticates the user (default), or the browser collects authentication at Pay and passes an attestation to the wallet (allowed by the spec, open issue). Shows one confirmation versus two.
-- Error toggles: merchant `decline()`, signing timeout, user cancels in the wallet, wallet returns `access_denied`, amount mismatch (`SecurityError`).
+On the lab stage's panel, below the scenario. Changing a control sets up the wallets again and reloads the phone, as a scenario change does. Each party gets only the setting it acts on: the browser the authentication mode (`?auth=browser` on the phone page), the shop its fault (`?lab-fault=` on the shop's URL), the wallets how they report a cancel (in the set-up message). Definitions are in `src/shared/lab-controls.ts`.
+
+Who verifies the user:
+
+- Wallet verifies (default): the wallet's approval sheet, then its fingerprint prompt.
+- Browser verifies at Pay: spec section "Credential manager requirements" lets the wallet accept an authentication attestation from the browser when the browser collected an equivalent authentication for the same transaction, "e.g., a biometric prompt at the Pay affordance in the payment sheet". The browser shows the platform's fingerprint prompt when the user taps Pay, before `paymentauthorize` fires; cancelling it leaves the sheet ready. Once the signed request passes the browser's checks, the browser signs an attestation bound to it and passes it with the request. The wallet skips its own fingerprint prompt only if it verifies the attestation: signed by the browser it trusts, bound to the current request (hash of the request JWS), for this wallet, merchant origin, card and amount, with a fingerprint, at most 120 seconds old. Otherwise it falls back to its own prompt, as the spec requires.
+- The spec's open issue "User-agent authentication attestation" notes that the Digital Credentials API defines no way to convey an attestation or to establish trust in the browser. The lab's stand-ins: the attestation is a JWS of type `dcpm-lab-ua-auth+jwt` (`src/shared/ua-attestation.ts`), signed with a non-extractable key on the browser's origin, and a wallet learns that key when it synchronizes its instrument records with the browser.
+- The number of confirmations is the same either way (Pay, the wallet's Continue, one fingerprint): only where the fingerprint is taken moves. The wallet keeps its approval sheet because the spec makes the credential manager's ceremony "the authoritative consent moment for what is released". Note the tension this exposes: the same sentence says that ceremony shows the claims "before the user authenticates", while with browser authentication the user authenticates first.
+
+What goes wrong (one at a time):
+
+- Nothing (default). The user can still cancel in the sheet or in the wallet; a cancel in the wallet is the spec's "cancelled ceremony", and the sheet returns to ready (the platform convention this browser follows).
+- Merchant declines: the shop's `paymentauthorize` handler calls `decline()`, written as in the spec's own example (`fraudDetected`, reason "Unable to process payment. Please try again."). The sheet shows the reason and returns to ready.
+- Signing times out: the shop's call to its signing endpoint never settles, so the `respondWith()` promise neither resolves nor rejects. After the browser's authorization timeout (30 seconds, the spec's upper bound) the sheet shows a timeout message and returns to ready.
+- Signed amount differs: the shop's server signs `transaction_data` for one dollar more than the total (a merchant bug). The browser's signed request validation fails, and `show()` rejects with a `SecurityError`; no wallet is called.
+- Wallet answers `access_denied`: when the user taps Cancel in the wallet, it answers with an OpenID4VP `access_denied` error response instead of cancelling its ceremony. The browser handles both as a cancelled ceremony, so the merchant cannot tell them apart; `npm run e2e` checks that the merchant console is the same for both.
 
 ## Inspector
 
@@ -145,7 +159,7 @@ How it gets its data:
 5. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync. Done; `npm run e2e` runs all four scenarios, checking the cards listed, a new `instrumentHandle` per selection, an unchanged total, which wallet receives the request, and (scenario 4) the empty sheet and `AbortError`.
 6. Scenario 4 with fallback 4a. Done, as the spec defines it; `npm run e2e` checks the empty sheet (no instruments, no Pay), the `AbortError`, and that the merchant console shows exactly the same events as for a user who has a card and cancels (case `1c`).
 7. Inspector. Done; `npm run e2e` checks the exact sequence of steps for every case, the wallet lane's name, the server's decoded presentation and the claim kept back, and that the inspector ignores steps a page reports for another party.
-8. Lab controls (authentication mode, error toggles).
+8. Lab controls (authentication mode, error toggles). Done; `npm run e2e` runs one case per control, checking what the user sees, how `show()` settles and the inspector's steps.
 
 ## Deferred
 

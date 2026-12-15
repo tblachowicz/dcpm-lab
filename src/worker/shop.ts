@@ -77,7 +77,12 @@ async function signRequest(shopOrigin: string, body: Record<string, unknown>, de
 	const encryptionPublic: JWK = { ...(await exportJWK(publicKey)), kid, use: "enc", alg: "ECDH-ES" };
 	const encryptionPrivate: JWK = { ...(await exportJWK(privateKey)), kid };
 
-	const payment: PaymentTransactionData = { type: TRANSACTION_DATA_TYPE, credential_ids: ["card"], amount: order.total };
+	// Lab control "Signed amount differs": a merchant bug that signs one dollar
+	// more than the total the user sees. The browser must refuse it.
+	const signedAmount = (body.lab as { fault?: unknown } | undefined)?.fault === "amount"
+		? { ...order.total, value: (Number(order.total.value) + 1).toFixed(2) }
+		: order.total;
+	const payment: PaymentTransactionData = { type: TRANSACTION_DATA_TYPE, credential_ids: ["card"], amount: signedAmount };
 	const transactionData = [base64url.encode(JSON.stringify(payment))];
 	const attempt: Attempt = { nonce, encryptionKey: encryptionPrivate, transactionData, createdAt: Date.now() };
 	if (!(await stub.addAttempt(attempt))) return json({ error: "order_closed" }, 409);

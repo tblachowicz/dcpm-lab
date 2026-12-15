@@ -11,17 +11,19 @@ import { trace } from "../trace.ts";
 import { originFor } from "../../shared/sites.ts";
 import { NETWORK_NAMES, type Card } from "../../shared/wallets.ts";
 import { credentialFor, type HeldCredential } from "./credentials.ts";
-import { thisWallet, walletCards } from "./store.ts";
+import { cancelReply, thisWallet, trustedBrowserKey, walletCards } from "./store.ts";
+import { checkAttestation } from "./ua-attestation.ts";
 import "@fontsource-variable/roboto";
 import "./wallet.css";
-import { platformFrom } from "../../shared/platforms.ts";
+import { PLATFORMS, platformFrom } from "../../shared/platforms.ts";
 import { RequestRejected, verifyRequest, type VerifiedRequest } from "./verify-request.ts";
 
 const wallet = thisWallet();
 const browserOrigin = originFor("browser", location.origin);
 document.documentElement.style.setProperty("--brand", wallet.color);
 // The phone's platform decides the look of the system prompt. Only Android exists so far.
-document.documentElement.dataset.platform = platformFrom(new URLSearchParams(location.search).get("platform"));
+const platform = platformFrom(new URLSearchParams(location.search).get("platform"));
+document.documentElement.dataset.platform = platform;
 
 window.addEventListener("message", (event: MessageEvent<PresentRequest>) => {
 	// Only the browser can invoke the wallet, and only once per page.
@@ -58,12 +60,27 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 	// Normally provisioned when the scenario is set up; fetched here if missing.
 	const heldPromise = credentialFor(card);
 	heldPromise.catch(() => {});
-	const approved = await showApproval(verified, card, present.origin);
+	// Spec: the wallet may rely on the browser's authentication only if it can
+	// verify the attestation; otherwise it authenticates the user itself.
+	let browserAuthenticated = false;
+	if (present.uaAttestation !== undefined) {
+		const check = await checkAttestation(present, location.origin, { origin: browserOrigin, key: trustedBrowserKey() });
+		browserAuthenticated = check.ok;
+		trace("wallet.attestation", check.ok ? { ok: true, attestation: present.uaAttestation } : { ok: false, reason: check.reason, attestation: present.uaAttestation });
+	}
+	const approved = (await showConsent(verified, card, present.origin, browserAuthenticated)) && (browserAuthenticated || (await showFingerprint(verified, present.origin)));
 	if (!approved) {
+		// OpenID4VP lets a wallet report the user declining as an access_denied
+		// error response; by default this wallet cancels the ceremony instead.
+		if (cancelReply() === "access_denied") {
+			const data = { error: "access_denied" };
+			trace("wallet.response", data);
+			return reply({ type: "result", outcome: "credential", data });
+		}
 		trace("wallet.cancelled");
 		return reply({ type: "result", outcome: "cancelled" });
 	}
-	trace("wallet.approved", { card: `${NETWORK_NAMES[card.network]} •••• ${card.last4}` });
+	trace("wallet.approved", { card: `${NETWORK_NAMES[card.network]} •••• ${card.last4}`, authenticatedBy: browserAuthenticated ? "browser" : "wallet", browserName: PLATFORMS[platform].browser });
 	let response: string;
 	try {
 		response = await buildResponse(verified, await heldPromise, present.origin);
@@ -122,11 +139,6 @@ const FINGERPRINT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="n
 	<path d="M6.5 5.5a9 9 0 0 1 11 0"/></g></svg>`;
 const CHECK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 12.5 4 4 8-9"/></svg>`;
 
-/** The approval sheet, then the fingerprint prompt. */
-async function showApproval(request: VerifiedRequest, card: Card, origin: string): Promise<boolean> {
-	return (await showConsent(request, card, origin)) && showFingerprint(request, origin);
-}
-
 function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
 	return new Promise((resolve) => {
 		el.querySelector('[data-action="cancel"]')?.addEventListener("click", () => resolve(false));
@@ -136,13 +148,15 @@ function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
 	});
 }
 
-function showConsent(request: VerifiedRequest, card: Card, origin: string): Promise<boolean> {
+/** The approval sheet. Unless the browser already authenticated the user, the fingerprint prompt follows. */
+function showConsent(request: VerifiedRequest, card: Card, origin: string, browserAuthenticated: boolean): Promise<boolean> {
 	const shares = request.claims.map(([c]) => `<li>${escapeHtml(CLAIM_LABELS[c!] ?? c!)}</li>`).join("");
 	const el = sheet(`
 		<p class="lead">Pay <strong>${escapeHtml(request.merchantHost)}</strong></p>
 		<p class="amount">${escapeHtml(money(request.amount))}</p>
 		<div class="card">${cardArtSvg(card.network, card.last4)}<span>${NETWORK_NAMES[card.network]} •••• ${card.last4}</span></div>
 		<div class="shares"><p>Shared with ${escapeHtml(new URL(origin).host)}:</p><ul>${shares}</ul></div>
+		${browserAuthenticated ? `<p class="verified-by">${CHECK_ICON}<span>You verified it's you in ${escapeHtml(PLATFORMS[platform].browser)} when you tapped Pay.</span></p>` : ""}
 		<footer>
 			<button class="secondary" data-action="cancel">Cancel</button>
 			<button class="primary" data-action="confirm">Continue</button>
