@@ -25,7 +25,11 @@ async function shot(page, name) {
 async function frameAt(page, match) {
 	const deadline = Date.now() + 10_000;
 	while (Date.now() < deadline) {
-		const frame = page.frames().find((f) => match(new URL(f.url(), "about:blank")));
+		// URL.parse returns null for a frame that has not navigated yet.
+		const frame = page.frames().find((f) => {
+			const url = URL.parse(f.url());
+			return url !== null && match(url);
+		});
 		if (frame) return frame;
 		await new Promise((r) => setTimeout(r, 100));
 	}
