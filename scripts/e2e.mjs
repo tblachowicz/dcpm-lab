@@ -1,7 +1,7 @@
 // End-to-end smoke test in a real Chrome, on the lab stage's emulated Android
 // phone: shop -> payment sheet -> wallet -> fingerprint -> paid, per scenario.
 //
-//   node scripts/e2e.mjs [lab-url] [screenshot-dir] [scenarios, e.g. 1,3]
+//   node scripts/e2e.mjs [lab-url] [screenshot-dir] [cases, e.g. 1,3,1c]
 //
 // Uses the locally installed Chrome (set CHROME_PATH to override).
 import { mkdirSync } from "node:fs";
@@ -9,7 +9,7 @@ import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
-const only = (process.argv[4] ?? "1,2,3,4").split(",");
+const only = (process.argv[4] ?? "1,2,3,4,1c").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -17,13 +17,20 @@ const MASTERCARD = { wallet: "green-wallet", id: "card-mc-4444", network: "maste
 const VISA_GREEN = { wallet: "green-wallet", id: "card-visa-1111", network: "visa", last4: "1111" };
 const VISA_ORANGE = { ...VISA_GREEN, wallet: "orange-wallet" };
 
-/** What each scenario offers, and which cards the test taps, in order; the last one pays. */
-const SCENARIOS = {
-	1: { listed: 1, taps: [MASTERCARD] },
-	2: { listed: 2, taps: [MASTERCARD, VISA_GREEN] },
-	3: { listed: 2, taps: [VISA_ORANGE] },
-	4: { listed: 0, taps: [] },
+/**
+ * Test cases: the scenario, how many cards the sheet lists, and either the cards
+ * the test taps in order (the last one pays) or how the user leaves the sheet.
+ */
+const CASES = {
+	1: { scenario: "1", listed: 1, taps: [MASTERCARD] },
+	2: { scenario: "2", listed: 2, taps: [MASTERCARD, VISA_GREEN] },
+	3: { scenario: "3", listed: 2, taps: [VISA_ORANGE] },
+	// No cards: follow the sheet's guidance into Green Wallet, then pay another way.
+	4: { scenario: "4", listed: 0, leave: "add-green-wallet" },
+	// Cards, but the user cancels: the merchant must see exactly what it sees in case 4.
+	"1c": { scenario: "1", listed: 1, leave: "cancel" },
 };
+const cancelled = {};
 
 // Tall enough that the stage shows the phone unscaled: puppeteer misplaces
 // clicks inside frames nested in a CSS-scaled frame.
@@ -58,15 +65,15 @@ async function merchantConsole(shop) {
 }
 
 async function run(id, page) {
-	const scenario = SCENARIOS[id];
-	const fail = (message) => problems.push(`scenario ${id}: ${message}`);
+	const scenario = CASES[id];
+	const fail = (message) => problems.push(`case ${id}: ${message}`);
 	let step = 0;
 	const shot = async (name) => {
 		if (shots) await page.screenshot({ path: `${shots}/s${id}-${String(++step).padStart(2, "0")}-${name}.png` });
 	};
 
 	const url = new URL(labUrl);
-	url.searchParams.set("scenario", id);
+	url.searchParams.set("scenario", scenario.scenario);
 	await page.goto(url.href, { waitUntil: "networkidle0" });
 	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser.") && u.pathname === "/");
 	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
@@ -80,15 +87,37 @@ async function run(id, page) {
 	if (listed.length !== scenario.listed) fail(`sheet lists ${listed.length} cards, expected ${scenario.listed}`);
 	await shot("sheet-open");
 
-	if (scenario.taps.length === 0) {
-		if (!(await phone.$(".empty"))) fail("the empty sheet is not shown");
-		await phone.click('[data-key="cancel"]');
+	if (scenario.leave) {
+		if (scenario.listed === 0) {
+			if (!(await phone.$(".empty"))) fail("the empty sheet is not shown");
+			if (await phone.$('[data-key="pay"]')) fail("the empty sheet offers Pay");
+		}
+		await phone.click(`[data-key="${scenario.leave}"]`);
+		if (scenario.leave.startsWith("add-")) {
+			const app = await frameAt(page, (u) => u.searchParams.get("app") === "1");
+			if (!new URL(app.url()).hostname.startsWith(`${scenario.leave.slice(4)}.`)) fail(`opened ${app.url()}`);
+			await app.waitForSelector(".back");
+			await settled(phone);
+			await shot("wallet-app");
+			await app.click(".back");
+			await phone.waitForFunction(() => !document.querySelector(".app-frame"));
+		}
 		await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 10_000 });
 		const result = await shop.$eval("#result", (el) => el.textContent);
 		const log = await merchantConsole(shop);
-		console.log(`Scenario ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
+		console.log(`Case ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
 		if (result !== "Checkout cancelled.") fail(`unexpected result: ${result}`);
 		if (!log.some((e) => e.title === "show() rejected: AbortError")) fail("show() did not reject with AbortError");
+		cancelled[id] = log;
+
+		// Fallback 4a: the merchant offers another way to pay to everyone who cancelled.
+		await shop.click("#pay-another-way");
+		await shop.waitForSelector("#card-form:not([hidden])");
+		await shot("pay-another-way");
+		await shop.click('#card-form button[type="submit"]');
+		const paid = await shop.$eval("#result", (el) => el.textContent);
+		console.log(`Case ${id}: ${paid}`);
+		if (!paid?.startsWith("Paid") || !paid.includes("stub")) fail(`unexpected fallback result: ${paid}`);
 		return;
 	}
 
@@ -116,7 +145,7 @@ async function run(id, page) {
 	await shot("result");
 	const result = await shop.$eval("#result", (el) => el.textContent);
 	const log = await merchantConsole(shop);
-	console.log(`Scenario ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
+	console.log(`Case ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
 	if (!result?.startsWith("Paid")) fail(`unexpected result: ${result}`);
 
 	// Each selection gets a fresh handle and reports the card's network; the price never changes.
@@ -145,13 +174,17 @@ try {
 		try {
 			await run(id, page);
 		} catch (e) {
-			problems.push(`scenario ${id} failed: ${e.message}`);
+			problems.push(`case ${id} failed: ${e.message}`);
 			if (shots) await page.screenshot({ path: `${shots}/s${id}-failure.png` }).catch(() => {});
 			for (const frame of page.frames()) {
 				const text = await frame.evaluate(() => document.body?.innerText ?? "").catch(() => "");
 				problems.push(`  frame ${frame.url()}: ${text.replace(/\s+/g, " ").trim().slice(0, 300)}`);
 			}
 		}
+	}
+	// Anti-enumeration: a user with no card and one who cancels look the same to the merchant.
+	if (cancelled["4"] && cancelled["1c"] && JSON.stringify(cancelled["4"]) !== JSON.stringify(cancelled["1c"])) {
+		problems.push(`the merchant can tell "no card" from "cancelled":\n${JSON.stringify(cancelled["4"])}\n${JSON.stringify(cancelled["1c"])}`);
 	}
 } finally {
 	await browser.close();

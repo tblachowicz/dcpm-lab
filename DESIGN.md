@@ -112,7 +112,7 @@ Branding is generic: card art is generated, showing the network name as text plu
 | 3 | Mastercard ...4444 | Visa ...1111 | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
 | 4 | none | none | No matching card, fallback 4a |
 
-Fallback 4a: DCPM is the only method in the `PaymentRequest`. The sheet still opens, shows no cards, and explains that this merchant accepts cards from digital wallets and how to add one. Cancelling (or leaving to add a card) rejects `show()` with `AbortError`, identical to a user who has cards and cancels. The shop then offers "Pay another way" (a stub card form) to every user whose checkout was cancelled, since it cannot tell the cases apart.
+Fallback 4a: DCPM is the only method in the `PaymentRequest`. The sheet still opens, shows no cards, and explains that this merchant accepts cards from digital wallets and how to add one. It offers no Pay button, only Cancel and one "Open <wallet>" button per wallet on the phone. Cancelling, or leaving to open a wallet, rejects `show()` with the same `AbortError` and message as any cancellation, identical to a user who has cards and cancels; leaving then opens the wallet as an app over the screen, whose back button returns to the browser. The wallet app explains that cards come from the lab's scenario, since adding cards is out of scope. The shop then offers "Pay another way" to every user whose checkout failed or was cancelled, since it cannot tell the cases apart. It opens a stub card form with read-only demo values (so the browser's own card autofill never offers the presenter's real cards), and submitting it sends nothing.
 
 Spec gap surfaced in the inspector: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInstrument()`, which could reveal that the user has no matching card. The stand-in answers it the same way as `canMakePayment()`.
 
@@ -136,7 +136,7 @@ A panel on the lab stage, beside the phone, labelled as lab tooling, not part of
 3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them. Done; `npm run e2e` also asserts every verification check and the disclosed claims.
 4. Phone emulation: lab stage with the phone, Chrome-on-Android browser stand-in with the sheet as a bottom sheet beside the tab, wallet as a system prompt, mobile shop page, iOS placeholder.
 5. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync. Done; `npm run e2e` runs all four scenarios, checking the cards listed, a new `instrumentHandle` per selection, an unchanged total, which wallet receives the request, and (scenario 4) the empty sheet and `AbortError`.
-6. Scenario 4 with fallback 4a.
+6. Scenario 4 with fallback 4a. Done; `npm run e2e` follows the empty sheet into Green Wallet and pays another way, and also cancels scenario 1 (case `1c`) and checks that the merchant console shows exactly the same events in both cases.
 7. Inspector.
 8. Lab controls (authentication mode, error toggles).
 

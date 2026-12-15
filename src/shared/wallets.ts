@@ -64,7 +64,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 	"4": {
 		id: "4",
 		title: "No cards",
-		shows: "No matching card: the sheet opens empty and explains how to add one. Cancelling rejects show() with AbortError. The merchant's \"Pay another way\" fallback comes in the next step.",
+		shows: "No matching card (fallback 4a): the sheet opens empty and explains how to add one. Cancelling, or leaving to open a wallet, rejects show() with the same AbortError as any cancellation, so the merchant cannot tell this user from one who declined, and offers everyone \"Pay another way\".",
 		cards: { "green-wallet": [], "orange-wallet": [] },
 	},
 };

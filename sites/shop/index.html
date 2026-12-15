@@ -19,6 +19,19 @@
       <p class="price"><span id="price"></span></p>
       <button id="buy" class="buy">Buy now</button>
       <p id="result" role="status" aria-live="polite"></p>
+      <div id="fallback" hidden>
+        <button id="pay-another-way" class="another-way" type="button">Pay another way</button>
+        <form id="card-form" hidden>
+          <h2>Pay by card</h2>
+          <p class="muted">Lab stub: a demo card is filled in, and nothing is sent anywhere.</p>
+          <label>Card number <input name="demo-number" value="5555 5555 5555 4444" readonly autocomplete="off"></label>
+          <div class="row">
+            <label>Expiry <input name="demo-expiry" value="12/30" readonly autocomplete="off"></label>
+            <label>Security code <input name="demo-code" value="123" readonly autocomplete="off"></label>
+          </div>
+          <button class="buy" type="submit">Pay <span class="form-total"></span></button>
+        </form>
+      </div>
     </div>
   </section>
   <details class="console">

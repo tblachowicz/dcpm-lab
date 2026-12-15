@@ -48,3 +48,14 @@ button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; padding: 0; list-style: none; }
 .cards svg { width: 100%; height: auto; display: block; }
 .muted { color: #6e6e73; }
+
+/* The wallet as an app on the emulated phone (Android). */
+.app, .app body { height: 100%; background: #fff; }
+.app { font-family: "Roboto Variable", Roboto, system-ui, sans-serif; color: #1f1f1f; }
+.app-bar { display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 8px; background: var(--brand); color: #fff; font-size: 22px; }
+.app-bar .back { width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.app-bar .back:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+.app .home { max-width: none; margin: 0; padding: 16px; }
+.app .cards { grid-template-columns: 1fr; }
+.no-cards { margin: 32px 8px; text-align: center; color: #444746; }
+.no-cards .title { margin: 0 0 8px; color: #1f1f1f; font-size: 20px; }
