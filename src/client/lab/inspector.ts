@@ -148,7 +148,7 @@ const STEPS: Record<StepId, Step> = {
 		from: "browser",
 		label: () => "Verifies the user at Pay",
 		explain:
-			"Lab control \"Browser verifies at Pay\": the browser collects the user's fingerprint at the Pay affordance, before it fires paymentauthorize. It will attest this to the wallet (spec: \"Credential manager requirements\"; how the attestation travels is an open issue).",
+			"Spec option, mechanism not defined (lab control \"Browser verifies at Pay\"): the browser collects the user's fingerprint at the Pay affordance, before it fires paymentauthorize, and will attest this to the wallet. The spec allows it (\"Credential manager requirements\"), but its open issue \"User-agent authentication attestation\" notes that no mechanism exists; the attestation format here is the lab's own.",
 		merchant: () => ["Nothing: authentication never reaches the page"],
 		browser: () => ["The fingerprint check, which never leaves the phone"],
 	},
@@ -229,8 +229,9 @@ const STEPS: Record<StepId, Step> = {
 	"wallet.attestation": {
 		from: "wallet",
 		label: (d) => (d.ok ? "Accepts the browser's attestation" : "Rejects the attestation, verifies itself"),
+		// Spec option, mechanism not defined.
 		explain:
-			"The wallet may skip its own authentication only if the attestation comes from a browser it trusts and is bound to the current request; otherwise it must authenticate the user itself (spec: \"Credential manager requirements\"). Here it checks the browser's signature, the request hash, origin, card, amount and age.",
+			"Spec option, mechanism not defined. The wallet may skip its own authentication only if the attestation comes from a browser it trusts and is bound to the current request; otherwise it must authenticate the user itself (spec: \"Credential manager requirements\"). Here it checks the browser's signature, the request hash, origin, card, amount and age.",
 		wallet: (d) => (d.ok ? ["Signed by the browser it trusts", "Bound to this request, origin, card and amount", "Recent"] : [String(d.reason)]),
 		payloads: (d) => jws("Attestation", d.attestation),
 	},

@@ -164,7 +164,7 @@ for (const [id, mode] of Object.entries(AUTH_MODES) as [AuthMode, (typeof AUTH_M
 	button.type = "button";
 	button.role = "radio";
 	button.value = id;
-	button.textContent = mode.title;
+	button.innerHTML = `<span>${mode.title}</span>${mode.note ? `<span class="muted">${mode.note}</span>` : ""}`;
 	button.addEventListener("click", () => {
 		if (id === auth) return;
 		auth = id;
