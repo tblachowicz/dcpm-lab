@@ -1,29 +1,37 @@
-// End-to-end smoke test of scenario 1 in a real Chrome, on the lab stage's
-// emulated Android phone: shop -> payment sheet -> wallet -> fingerprint -> paid.
+// End-to-end smoke test in a real Chrome, on the lab stage's emulated Android
+// phone: shop -> payment sheet -> wallet -> fingerprint -> paid, per scenario.
 //
-//   node scripts/e2e.mjs [lab-url] [screenshot-dir]
+//   node scripts/e2e.mjs [lab-url] [screenshot-dir] [scenarios, e.g. 1,3]
 //
 // Uses the locally installed Chrome (set CHROME_PATH to override).
 import { mkdirSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
-const shots = process.argv[3];
+const shots = process.argv[3] || undefined;
+const only = (process.argv[4] ?? "1,2,3,4").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
+
+const MASTERCARD = { wallet: "green-wallet", id: "card-mc-4444", network: "mastercard", last4: "4444" };
+const VISA_GREEN = { wallet: "green-wallet", id: "card-visa-1111", network: "visa", last4: "1111" };
+const VISA_ORANGE = { ...VISA_GREEN, wallet: "orange-wallet" };
+
+/** What each scenario offers, and which cards the test taps, in order; the last one pays. */
+const SCENARIOS = {
+	1: { listed: 1, taps: [MASTERCARD] },
+	2: { listed: 2, taps: [MASTERCARD, VISA_GREEN] },
+	3: { listed: 2, taps: [VISA_ORANGE] },
+	4: { listed: 0, taps: [] },
+};
 
 // Tall enough that the stage shows the phone unscaled: puppeteer misplaces
 // clicks inside frames nested in a CSS-scaled frame.
 const browser = await puppeteer.launch({ executablePath, headless: true, defaultViewport: { width: 1280, height: 1000 } });
 const problems = [];
-let step = 0;
-
-async function shot(page, name) {
-	if (shots) await page.screenshot({ path: `${shots}/${String(++step).padStart(2, "0")}-${name}.png` });
-}
 
 async function frameAt(page, match) {
-	const deadline = Date.now() + 10_000;
+	const deadline = Date.now() + 15_000;
 	while (Date.now() < deadline) {
 		// URL.parse returns null for a frame that has not navigated yet.
 		const frame = page.frames().find((f) => {
@@ -41,60 +49,109 @@ async function settled(frame) {
 	await frame.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
 }
 
-const page = await browser.newPage();
-try {
-	page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
-	page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+/** The merchant console's entries, oldest first: { title, detail }. */
+async function merchantConsole(shop) {
+	const entries = await shop.$$eval("#log > li", (items) =>
+		items.map((li) => ({ title: li.querySelector("strong")?.textContent, detail: li.querySelector("pre")?.textContent })),
+	);
+	return entries.reverse().map((e) => ({ title: e.title, detail: e.detail ? JSON.parse(e.detail) : undefined }));
+}
 
-	await page.goto(labUrl, { waitUntil: "networkidle0" });
-	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser."));
+async function run(id, page) {
+	const scenario = SCENARIOS[id];
+	const fail = (message) => problems.push(`scenario ${id}: ${message}`);
+	let step = 0;
+	const shot = async (name) => {
+		if (shots) await page.screenshot({ path: `${shots}/s${id}-${String(++step).padStart(2, "0")}-${name}.png` });
+	};
+
+	const url = new URL(labUrl);
+	url.searchParams.set("scenario", id);
+	await page.goto(url.href, { waitUntil: "networkidle0" });
+	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser.") && u.pathname === "/");
 	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
 	await shop.waitForSelector("#buy");
-	await shot(page, "shop");
+	await shot("shop");
 	await shop.click("#buy");
 
-	await phone.waitForSelector("input[name=instrument]");
+	await phone.waitForSelector(".sheet");
 	await settled(phone);
-	await shot(page, "sheet-open");
-	await phone.click("label.instrument");
-	await phone.waitForSelector('[data-key="pay"]:not([disabled])');
-	await shot(page, "card-selected");
+	const listed = await phone.$$eval("input[name=instrument]", (inputs) => inputs.map((i) => i.dataset.key));
+	if (listed.length !== scenario.listed) fail(`sheet lists ${listed.length} cards, expected ${scenario.listed}`);
+	await shot("sheet-open");
+
+	if (scenario.taps.length === 0) {
+		if (!(await phone.$(".empty"))) fail("the empty sheet is not shown");
+		await phone.click('[data-key="cancel"]');
+		await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 10_000 });
+		const result = await shop.$eval("#result", (el) => el.textContent);
+		const log = await merchantConsole(shop);
+		console.log(`Scenario ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
+		if (result !== "Checkout cancelled.") fail(`unexpected result: ${result}`);
+		if (!log.some((e) => e.title === "show() rejected: AbortError")) fail("show() did not reject with AbortError");
+		return;
+	}
+
+	for (const card of scenario.taps) {
+		await phone.click(`label.instrument:has([data-key="instrument-${card.wallet}-${card.id}"])`);
+		await phone.waitForSelector('[data-key="pay"]:not([disabled])');
+	}
+	await shot("card-selected");
 	await phone.click('[data-key="pay"]');
 
+	const paying = scenario.taps.at(-1);
 	const wallet = await frameAt(page, (u) => u.pathname.startsWith("/present/"));
+	if (!new URL(wallet.url()).hostname.startsWith(`${paying.wallet}.`)) fail(`the request went to ${wallet.url()}, expected ${paying.wallet}`);
 	await wallet.waitForSelector('[data-action="confirm"]', { timeout: 15_000 });
 	await settled(wallet);
-	await shot(page, "wallet-approval");
+	await shot("wallet-approval");
 	await wallet.click('[data-action="confirm"]');
 	await wallet.waitForSelector(".fingerprint");
 	await settled(wallet);
-	await shot(page, "wallet-fingerprint");
+	await shot("wallet-fingerprint");
 	await wallet.click(".fingerprint");
 
 	await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 20_000 });
 	await new Promise((r) => setTimeout(r, 1500));
-	await shot(page, "result");
+	await shot("result");
 	const result = await shop.$eval("#result", (el) => el.textContent);
-	const log = await shop.$$eval("#log > li > strong", (els) => els.map((e) => e.textContent).reverse());
-	console.log(`Result: ${result}`);
-	console.log(`Merchant console: ${log.join(" -> ")}`);
-	if (!result?.startsWith("Paid")) problems.push(`unexpected result: ${result}`);
+	const log = await merchantConsole(shop);
+	console.log(`Scenario ${id}: ${result} (${log.map((e) => e.title).join(" -> ")})`);
+	if (!result?.startsWith("Paid")) fail(`unexpected result: ${result}`);
+
+	// Each selection gets a fresh handle and reports the card's network; the price never changes.
+	const changes = log.filter((e) => e.title === "paymentmethodchange").map((e) => e.detail);
+	const handles = new Set(changes.map((c) => c.instrumentHandle));
+	if (changes.length !== scenario.taps.length || handles.size !== changes.length) fail(`expected ${scenario.taps.length} selections with distinct handles`);
+	if (changes.some((c, i) => c.metadata?.network !== scenario.taps[i].network)) fail("paymentmethodchange metadata does not match the cards tapped");
+	const authorized = log.find((e) => e.title === "paymentauthorize")?.detail?.total;
+	if (authorized?.value !== "22.50") fail(`authorized total ${JSON.stringify(authorized)}`);
+
 	// The shop server's verdict on the SD-JWT VC presentation.
-	const completion = await shop.$$eval("#log > li", (items) =>
-		items.find((li) => li.querySelector("strong")?.textContent === "server: /api/complete")?.querySelector("pre")?.textContent,
-	);
-	console.log(`Server: ${completion}`);
-	const outcome = JSON.parse(completion ?? "{}");
-	const failedChecks = Object.entries(outcome.checks ?? {}).filter(([, ok]) => !ok).map(([name]) => name);
-	if (outcome.status !== "paid" || failedChecks.length || outcome.disclosed?.network !== "mastercard" || outcome.disclosed?.last4 !== "4444" || "art" in (outcome.disclosed ?? {})) {
-		problems.push(`unexpected verification: failed checks [${failedChecks.join(", ")}], disclosed ${JSON.stringify(outcome.disclosed)}`);
-	}
-} catch (e) {
-	problems.push(`failed: ${e.message}`);
-	await shot(page, "failure").catch(() => {});
-	for (const frame of page.frames()) {
-		const text = await frame.evaluate(() => document.body?.innerText ?? "").catch(() => "");
-		problems.push(`  frame ${frame.url()}: ${text.replace(/\s+/g, " ").trim().slice(0, 300)}`);
+	const outcome = log.find((e) => e.title === "server: /api/complete")?.detail ?? {};
+	const failedChecks = Object.entries(outcome.checks ?? {})
+		.filter(([, ok]) => !ok)
+		.map(([name]) => name);
+	const disclosed = outcome.disclosed ?? {};
+	if (outcome.status !== "paid" || failedChecks.length) fail(`verification failed: [${failedChecks.join(", ")}]`);
+	if (disclosed.network !== paying.network || disclosed.last4 !== paying.last4 || "art" in disclosed) fail(`disclosed ${JSON.stringify(disclosed)}`);
+}
+
+const page = await browser.newPage();
+page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
+page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+try {
+	for (const id of only) {
+		try {
+			await run(id, page);
+		} catch (e) {
+			problems.push(`scenario ${id} failed: ${e.message}`);
+			if (shots) await page.screenshot({ path: `${shots}/s${id}-failure.png` }).catch(() => {});
+			for (const frame of page.frames()) {
+				const text = await frame.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+				problems.push(`  frame ${frame.url()}: ${text.replace(/\s+/g, " ").trim().slice(0, 300)}`);
+			}
+		}
 	}
 } finally {
 	await browser.close();

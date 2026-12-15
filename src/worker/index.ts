@@ -21,12 +21,17 @@ export interface Deps {
 const SHARED_PREFIXES = ["/assets/", "/@", "/node_modules/", "/src/"];
 
 /**
- * Who may embed each site. The lab stage embeds the browser (the phone's
+ * Who may embed each page. The lab stage embeds the browser (the phone's
  * screen), which embeds the shop in its tab and the wallets as system prompts.
- * frame-ancestors checks every ancestor, so inner frames list the lab too.
+ * For scenario set-up, the stage embeds each wallet's sync page, which embeds
+ * the browser's sync page. frame-ancestors checks every ancestor, so inner
+ * frames list the lab too.
  */
-function frameAncestors(site: Site, origin: string): string {
+function frameAncestors(site: Site, origin: string, pathname: string): string {
 	const lab = originFor("lab", origin);
+	if (site === "browser" && pathname.startsWith("/sync/")) {
+		return `${originFor("green-wallet", origin)} ${originFor("orange-wallet", origin)} ${lab}`;
+	}
 	if (site === "browser") return lab;
 	if (site === "shop" || site === "green-wallet" || site === "orange-wallet") return `${originFor("browser", origin)} ${lab}`;
 	return "'none'";
@@ -48,7 +53,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
 
 	if (!response.headers.get("content-type")?.includes("text/html")) return response;
 	const headers = new Headers(response.headers);
-	headers.set("content-security-policy", `frame-ancestors ${frameAncestors(site, url.origin)}`);
+	headers.set("content-security-policy", `frame-ancestors ${frameAncestors(site, url.origin, url.pathname)}`);
 	headers.set("referrer-policy", "no-referrer");
 	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

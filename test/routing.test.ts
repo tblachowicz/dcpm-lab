@@ -93,6 +93,14 @@ describe("worker", () => {
 		expect(await csp("https://dcpm-lab.loft70.net/")).toBe("frame-ancestors 'none'");
 	});
 
+	it("lets wallets embed the browser's record sync page, and nothing else of the browser", async () => {
+		const csp = async (url: string) => (await handle(new Request(url), fakeDeps())).headers.get("content-security-policy");
+		expect(await csp("https://browser.dcpm-lab.loft70.net/sync/")).toBe(
+			"frame-ancestors https://green-wallet.dcpm-lab.loft70.net https://orange-wallet.dcpm-lab.loft70.net https://dcpm-lab.loft70.net",
+		);
+		expect(await csp("https://browser.dcpm-lab.loft70.net/sync-not/")).toBe("frame-ancestors https://dcpm-lab.loft70.net");
+	});
+
 	it("rejects unknown hosts", async () => {
 		const response = await exports.default.fetch("https://example.com/");
 		expect(response.status).toBe(404);

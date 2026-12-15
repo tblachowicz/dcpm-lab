@@ -17,8 +17,9 @@
     </section>
     <section aria-labelledby="scenario-title">
       <h2 id="scenario-title">Scenario</h2>
-      <p><strong>1. One wallet, one card.</strong> Green Wallet holds a Mastercard ending 4444.</p>
-      <p class="muted">Tap <em>Buy now</em> in the shop, choose the card in the payment sheet, tap <em>Pay</em>, then confirm in the wallet.</p>
+      <div class="scenarios" role="radiogroup" aria-labelledby="scenario-title"></div>
+      <div class="scenario-info" aria-live="polite"></div>
+      <p class="muted">Tap <em>Buy now</em> in the shop, choose a card in the payment sheet, tap <em>Pay</em>, then confirm in the wallet.</p>
     </section>
     <section aria-labelledby="parties-title">
       <h2 id="parties-title">Parties</h2>
@@ -28,9 +29,10 @@
         <li><a data-site="green-wallet" href="#">Green Wallet</a> and <a data-site="orange-wallet" href="#">Orange Wallet</a>: the credential managers.</li>
       </ul>
     </section>
-    <p class="muted">The scenario picker and the inspector come in later steps.</p>
+    <p class="muted">The inspector comes in a later step.</p>
   </aside>
-  <div class="device-wrap"><div class="device"><iframe class="screen" title="Emulated phone"></iframe></div></div>
+  <div class="device-wrap"><div class="device"><iframe class="screen" title="Emulated phone"></iframe><div class="preparing" hidden>Setting up the scenario…</div></div></div>
+  <div class="sync-frames" hidden></div>
 </main>
 <script type="module" src="/src/client/lab/stage.ts"></script>
 </body>

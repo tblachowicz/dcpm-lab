@@ -1,6 +1,6 @@
 // Instrument discovery and metadata, as the browser stand-in performs them.
 import type { DigitalCredentialMetadata } from "../../shared/protocol.ts";
-import { DEFAULT_SCENARIO, scenarioRecords, type InstrumentRecord } from "../../shared/wallets.ts";
+import { DEFAULT_SCENARIO, scenarioRecords, WALLET_SITES, type InstrumentRecord, type WalletSite } from "../../shared/wallets.ts";
 
 const RECORDS_KEY = "dcpm-lab:instrument-records";
 
@@ -21,8 +21,11 @@ export function cachedRecords(): InstrumentRecord[] {
 	return scenarioRecords(DEFAULT_SCENARIO);
 }
 
-export function storeRecords(records: InstrumentRecord[]): void {
-	localStorage.setItem(RECORDS_KEY, JSON.stringify(records));
+/** Replaces one wallet's records, keeping the others. The sheet lists wallets in a fixed order. */
+export function storeWalletRecords(wallet: WalletSite, records: InstrumentRecord[]): void {
+	const all = [...cachedRecords().filter((r) => r.wallet !== wallet), ...records];
+	all.sort((a, b) => WALLET_SITES.indexOf(a.wallet) - WALLET_SITES.indexOf(b.wallet));
+	localStorage.setItem(RECORDS_KEY, JSON.stringify(all));
 }
 
 interface CredentialQueryEntry {

@@ -12,7 +12,19 @@ body { margin: 0; }
 .platforms button { flex: 1; display: flex; flex-direction: column; align-items: flex-start; padding: 8px 12px; font: inherit; text-align: left; background: #fff; border: 1px solid #cfc9c1; border-radius: 10px; cursor: pointer; }
 .platforms button .muted { font-size: 13px; }
 .platforms button[aria-checked="true"] { border-color: #1a1a1a; box-shadow: inset 0 0 0 1px #1a1a1a; }
-.platforms button:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
+.platforms button:focus-visible, .scenarios button:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
+.scenarios { display: flex; flex-direction: column; gap: 6px; }
+.scenarios button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; font: inherit; text-align: left; background: #fff; border: 1px solid #cfc9c1; border-radius: 10px; cursor: pointer; }
+.scenarios button:disabled { cursor: progress; }
+.scenarios .number { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #e9e6e1; font-size: 13px; font-weight: 600; }
+.scenarios button[aria-checked="true"] { border-color: #1a1a1a; box-shadow: inset 0 0 0 1px #1a1a1a; }
+.scenarios button[aria-checked="true"] .number { background: #1a1a1a; color: #fff; }
+.scenario-info { margin: 10px 0 8px; }
+.scenario-info p { margin: 0 0 4px; }
+.holdings { margin: 0; padding-left: 18px; }
+.sync-frames { display: none; }
+.preparing { position: absolute; inset: var(--bezel); display: grid; place-items: center; padding: 32px; border-radius: 36px; background: rgb(255 255 255 / 0.92); color: #444; font-size: 17px; text-align: center; }
+.preparing[hidden] { display: none; }
 
 /* Phone hardware. The screen keeps its CSS viewport; the device is scaled to fit. */
 .device-wrap { --scale: 1; flex: none; width: calc((var(--screen-w) + 2 * var(--bezel)) * var(--scale)); height: calc((var(--screen-h) + 2 * var(--bezel)) * var(--scale)); }

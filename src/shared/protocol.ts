@@ -77,3 +77,23 @@ export type WalletToBrowser =
 	| { type: "result"; outcome: "credential"; data: Record<string, unknown> }
 	| { type: "result"; outcome: "cancelled" }
 	| { type: "result"; outcome: "error"; error: SerializedError };
+
+// --- Scenario set-up (lab plumbing, not part of a payment) ---
+
+/** Lab stage -> wallet's sync page: the cards this wallet now holds. */
+export interface SetCards {
+	type: "dcpm:set-cards";
+	cardIds: string[];
+}
+
+/**
+ * Wallet's sync page -> browser's sync page: the wallet's instrument records
+ * (spec: "Metadata interface synchronization"). The browser takes the wallet
+ * from the sender's origin, so a wallet can only replace its own records.
+ */
+export interface SyncRecords {
+	type: "dcpm:sync-records";
+	records: unknown[];
+}
+
+export type SyncReply = { ok: true } | { ok: false; error: string };

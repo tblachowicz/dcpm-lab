@@ -37,17 +37,45 @@ export type ScenarioId = "1" | "2" | "3" | "4";
 export interface Scenario {
 	id: ScenarioId;
 	title: string;
+	/** What the scenario shows (DESIGN.md, "Scenarios"). */
+	shows: string;
 	cards: Record<WalletSite, Card[]>;
 }
 
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
-	"1": { id: "1", title: "One wallet, one card", cards: { "green-wallet": [MASTERCARD], "orange-wallet": [] } },
-	"2": { id: "2", title: "One wallet, two cards", cards: { "green-wallet": [MASTERCARD, VISA], "orange-wallet": [] } },
-	"3": { id: "3", title: "Two wallets, one card each", cards: { "green-wallet": [MASTERCARD], "orange-wallet": [VISA] } },
-	"4": { id: "4", title: "No cards", cards: { "green-wallet": [], "orange-wallet": [] } },
+	"1": {
+		id: "1",
+		title: "One wallet, one card",
+		shows: "The baseline flow, end to end.",
+		cards: { "green-wallet": [MASTERCARD], "orange-wallet": [] },
+	},
+	"2": {
+		id: "2",
+		title: "One wallet, two cards",
+		shows: "Choosing between two cards in one wallet. Each selection gets a new instrumentHandle; the price stays the same whichever card is chosen.",
+		cards: { "green-wallet": [MASTERCARD, VISA], "orange-wallet": [] },
+	},
+	"3": {
+		id: "3",
+		title: "Two wallets, one card each",
+		shows: "One sheet lists cards from two wallets, each labelled with its wallet. The request goes only to the chosen wallet, which shows its own approval screen.",
+		cards: { "green-wallet": [MASTERCARD], "orange-wallet": [VISA] },
+	},
+	"4": {
+		id: "4",
+		title: "No cards",
+		shows: "No matching card: the sheet opens empty and explains how to add one. Cancelling rejects show() with AbortError. The merchant's \"Pay another way\" fallback comes in the next step.",
+		cards: { "green-wallet": [], "orange-wallet": [] },
+	},
 };
 
 export const DEFAULT_SCENARIO: ScenarioId = "1";
+
+export const WALLET_SITES = Object.keys(WALLETS) as WalletSite[];
+
+export function scenarioFrom(value: string | null | undefined): ScenarioId | null {
+	return value && value in SCENARIOS ? (value as ScenarioId) : null;
+}
 
 /**
  * An instrument record as the metadata interface delivers it to the browser
