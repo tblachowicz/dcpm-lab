@@ -29,6 +29,9 @@ export const NETWORK_NAMES: Record<Network, string> = { mastercard: "Mastercard"
 const MASTERCARD: Card = { id: "card-mc-4444", network: "mastercard", last4: "4444" };
 const VISA: Card = { id: "card-visa-1111", network: "visa", last4: "1111" };
 
+/** Every card in the lab. The demo issuer issues credentials for these only. */
+export const CARDS: readonly Card[] = [MASTERCARD, VISA];
+
 export type ScenarioId = "1" | "2" | "3" | "4";
 
 export interface Scenario {

@@ -25,6 +25,8 @@ export default defineConfig({
 			ASSETS: bindings.assets(),
 			// PKCS#8 PEM of the merchant's request-signing key (certs/merchant.pem).
 			MERCHANT_SIGNING_KEY: bindings.secret(),
+			// PKCS#8 PEM of the demo card issuer's key (public half in src/shared/demo-issuer.ts).
+			DEMO_ISSUER_KEY: bindings.secret(),
 		},
 		exports: {
 			Orders: exports.durableObject({ storage: "sqlite" }),

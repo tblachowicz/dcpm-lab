@@ -16,8 +16,8 @@ In scope:
 Out of scope for now:
 
 - Mobile form factor and cross-device (phone wallet via QR) flows.
-- Credential issuance and issuer trust; payment provider and card issuer authorization.
-- Server-side verification beyond decrypting the response and checking nonce and amount.
+- Real credential issuance (the demo issuer signs any lab card on request) and issuer trust beyond one pinned demo issuer key; card status and revocation.
+- Payment provider and card issuer authorization.
 - The `org-iso-mdoc` protocol; only `openid4vp-v1-signed` with `dc+sd-jwt` is used.
 - Fallbacks other than 4a (see Scenarios).
 
@@ -79,9 +79,9 @@ sequenceDiagram
 ## Cryptography
 
 - Merchant request: ES256 JWS request object (`typ: oauth-authz-req+jwt`) signed by the shop server, with `client_id` `x509_san_dns:shop.dcpm-lab.loft70.net` and an `x5c` chain from a lab CA. Payload: `expected_origins`, fresh `nonce`, `dcql_query` equal to the page's `credentialQuery`, one `transaction_data` entry of type `digital-credential-payment` with the amount, `response_mode: dc_api.jwt`, and an ephemeral P-256 response-encryption key in `client_metadata`.
-- Card credential: SD-JWT VC, `vct` `https://credentials.dcpm-lab.loft70.net/payment-card`, with claims `network`, `last4` and `art`, and `cnf` bound to the wallet's device key. A small provisioning endpoint on each wallet origin signs it with the demo issuer key when a scenario is set up. Nobody verifies the issuer signature.
-- Presentation: SD-JWT with a KB-JWT carrying `nonce`, `aud` `origin:https://shop.dcpm-lab.loft70.net` and `transaction_data_hashes`, encrypted to the merchant as a JWE (`ECDH-ES`, `A128GCM`).
-- Shop server on completion: decrypt, check the nonce is known and unused, check the `transaction_data` hash, show the disclosed claims.
+- Card credential: SD-JWT VC (`typ` `dc+sd-jwt`, ES256), `vct` `https://credentials.dcpm-lab.loft70.net/payment-card`, `iss` `https://credentials.dcpm-lab.loft70.net`, with selectively disclosable claims `network`, `last4` and `art` (a generated SVG as a data URI), and `cnf` bound to the wallet's device key. The device key is a non-extractable WebCrypto P-256 key in IndexedDB on the wallet's origin. The provisioning endpoint `POST /api/provision` on each wallet origin signs a credential for one of the lab's cards with the demo issuer key (Worker secret `DEMO_ISSUER_KEY`). The wallet provisions on its home page and, if a card has no credential yet, during the payment; step 4's scenario picker will provision up front. There is no enrolment: any wallet may get any lab card.
+- Presentation: the issuer JWT, only the disclosures for the claims in the DCQL query (`network`, `last4`; `art` stays in the wallet), and a KB-JWT (`typ` `kb+jwt`) signed with the device key, carrying `iat`, `nonce`, `aud` `origin:https://shop.dcpm-lab.loft70.net` (OpenID4VP Appendix A.4: the origin even for signed requests), `sd_hash` and `transaction_data_hashes` (SHA-256 over each `transaction_data` string as received; no `transaction_data_hashes_alg`, since the request names none, per Appendix B.3.3.1). It goes in `vp_token.card[0]`, encrypted to the merchant as a JWE (`ECDH-ES`, `A128GCM`).
+- Shop server on completion: decrypt with the attempt's key, then check the issuer signature against the pinned demo issuer public key (`src/shared/demo-issuer.ts`, standing in for issuer trust), `vct`, each disclosure against the signed `_sd` digests, the KB-JWT signature against `cnf.jwk`, `nonce`, `aud`, `iat` (at most 5 minutes old), `sd_hash`, the `transaction_data` hash, and that every requested claim was disclosed; then mark the nonce used. The merchant console shows each check and the disclosed claims.
 
 ## Card data visibility
 
@@ -124,7 +124,7 @@ A drawer on the shop page, loaded as an iframe from `dcpm-lab.loft70.net` and la
 
 1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates). Done.
 2. Polyfill, sheet and state machine; Green Wallet; scenario 1 end to end. Done, with real request signing (ES256 with `x5c`) and an encrypted response (ECDH-ES JWE). `npm run e2e` checks it in Chrome.
-3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them.
+3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them. Done; `npm run e2e` also asserts every verification check and the disclosed claims.
 4. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync.
 5. Scenario 4 with fallback 4a.
 6. Inspector.

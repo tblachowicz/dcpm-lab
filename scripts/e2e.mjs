@@ -59,6 +59,16 @@ try {
 	console.log(`Result: ${result}`);
 	console.log(`Merchant console: ${log.join(" -> ")}`);
 	if (!result?.startsWith("Paid")) problems.push(`unexpected result: ${result}`);
+	// The shop server's verdict on the SD-JWT VC presentation.
+	const completion = await page.$$eval("#log > li", (items) =>
+		items.find((li) => li.querySelector("strong")?.textContent === "server: /api/complete")?.querySelector("pre")?.textContent,
+	);
+	console.log(`Server: ${completion}`);
+	const outcome = JSON.parse(completion ?? "{}");
+	const failedChecks = Object.entries(outcome.checks ?? {}).filter(([, ok]) => !ok).map(([name]) => name);
+	if (outcome.status !== "paid" || failedChecks.length || outcome.disclosed?.network !== "mastercard" || outcome.disclosed?.last4 !== "4444" || "art" in (outcome.disclosed ?? {})) {
+		problems.push(`unexpected verification: failed checks [${failedChecks}], disclosed ${JSON.stringify(outcome.disclosed)}`);
+	}
 } catch (e) {
 	problems.push(`failed: ${e.message}`);
 	await shot(page, "failure").catch(() => {});

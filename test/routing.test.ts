@@ -51,6 +51,7 @@ describe("worker", () => {
 				},
 			} as unknown as Fetcher,
 			shopApi: async () => new Response("shop api"),
+			walletApi: async () => new Response("wallet api"),
 		};
 	}
 

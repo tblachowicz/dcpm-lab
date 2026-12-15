@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { originFor, siteForHost, type Site } from "../shared/sites.ts";
+import { handleWalletApi } from "./issuer.ts";
 import { Orders } from "./orders.ts";
 import { handleShopApi } from "./shop.ts";
 
@@ -10,6 +11,7 @@ type AssetStore = Pick<Fetcher, "fetch">;
 export interface Deps {
 	assets: AssetStore;
 	shopApi: (request: Request) => Promise<Response>;
+	walletApi: (request: Request) => Promise<Response>;
 }
 
 /**
@@ -34,6 +36,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
 
 	if (url.pathname === "/__health") return Response.json({ site, origin: url.origin });
 	if (site === "shop" && url.pathname.startsWith("/api/")) return deps.shopApi(request);
+	if ((site === "green-wallet" || site === "orange-wallet") && url.pathname.startsWith("/api/")) return deps.walletApi(request);
 
 	const shared = SHARED_PREFIXES.some((p) => url.pathname.startsWith(p));
 	const assetUrl = new URL(shared ? url.pathname : `/sites/${site}${url.pathname}`, url);
@@ -52,6 +55,7 @@ export default {
 		return handle(request, {
 			assets: env.ASSETS,
 			shopApi: (r) => handleShopApi(r, { orders: ctx.exports.Orders, signingKey: env.MERCHANT_SIGNING_KEY }),
+			walletApi: (r) => handleWalletApi(r, { issuerKey: env.DEMO_ISSUER_KEY }),
 		});
 	},
 } satisfies ExportedHandler<Env>;

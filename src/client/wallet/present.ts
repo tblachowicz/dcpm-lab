@@ -1,12 +1,14 @@
 // The wallet's ceremony: invoked by the browser for one chosen card, it checks
 // the merchant's signed request, shows the payment, authenticates the user,
 // and returns a response encrypted to the merchant.
-import { base64url, CompactEncrypt, importJWK } from "jose";
+import { CompactEncrypt, importJWK } from "jose";
 import { cardArtSvg } from "../../shared/card-art.ts";
 import type { Amount } from "../../shared/checkout.ts";
 import type { PresentRequest, WalletToBrowser } from "../../shared/protocol.ts";
+import { presentSdJwt } from "../../shared/sd-jwt.ts";
 import { originFor } from "../../shared/sites.ts";
 import { NETWORK_NAMES, type Card } from "../../shared/wallets.ts";
+import { credentialFor, type HeldCredential } from "./credentials.ts";
 import { thisWallet, walletCards } from "./store.ts";
 import "./wallet.css";
 import { RequestRejected, verifyRequest, type VerifiedRequest } from "./verify-request.ts";
@@ -38,36 +40,35 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		return reply({ type: "result", outcome: "credential", data: { error: "invalid_request", error_description: reason } });
 	}
 
+	// Normally provisioned when the scenario is set up; fetched here if missing.
+	const heldPromise = credentialFor(card);
+	heldPromise.catch(() => {});
 	const approved = await showApproval(verified, card, present.origin);
 	if (!approved) return reply({ type: "result", outcome: "cancelled" });
-	const response = await buildResponse(verified, card, present.origin);
+	let response: string;
+	try {
+		response = await buildResponse(verified, await heldPromise, present.origin);
+	} catch (e) {
+		return reply({ type: "result", outcome: "error", error: { name: "NotAllowedError", message: `The wallet could not present the card: ${(e as Error).message}` } });
+	}
 	reply({ type: "result", outcome: "credential", data: { response } });
 }
 
 const CLAIM_LABELS: Record<string, string> = { network: "Card network", last4: "Last 4 digits of the card number", art: "Card design" };
 
-async function sha256(text: string): Promise<string> {
-	return base64url.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
-}
-
 /**
- * The response the merchant decrypts. The presentation inside is a placeholder
- * until step 3, when it becomes an SD-JWT VC with a key binding JWT.
+ * The response the merchant decrypts: an SD-JWT VC presentation disclosing
+ * only the requested claims, with a key binding JWT over the nonce, the
+ * origin and the payment transaction data, encrypted to the merchant's key.
  */
-async function buildResponse(request: VerifiedRequest, card: Card, origin: string): Promise<string> {
-	const disclosed: Record<string, string> = {};
-	for (const [claim] of request.claims) {
-		if (claim === "network") disclosed.network = card.network;
-		if (claim === "last4") disclosed.last4 = card.last4;
-	}
-	const presentation = {
-		placeholder: "Unsigned stand-in for an SD-JWT VC presentation (lab step 2).",
-		claims: disclosed,
-		nonce: request.nonce,
-		aud: `origin:${origin}`,
-		transaction_data_hashes: await Promise.all(request.transactionData.map(sha256)),
-	};
-	const payload = { vp_token: { [request.queryId]: [base64url.encode(JSON.stringify(presentation))] } };
+async function buildResponse(request: VerifiedRequest, held: HeldCredential, origin: string): Promise<string> {
+	const presentation = await presentSdJwt(
+		held.credential,
+		request.claims.map((path) => path[0]!),
+		{ nonce: request.nonce, audience: `origin:${origin}`, transactionData: request.transactionData },
+		held.deviceKey,
+	);
+	const payload = { vp_token: { [request.queryId]: [presentation] } };
 	const key = await importJWK(request.encryptionKey, "ECDH-ES");
 	return new CompactEncrypt(new TextEncoder().encode(JSON.stringify(payload)))
 		.setProtectedHeader({ alg: "ECDH-ES", enc: request.encryptionEnc, ...(request.encryptionKey.kid ? { kid: request.encryptionKey.kid } : {}) })

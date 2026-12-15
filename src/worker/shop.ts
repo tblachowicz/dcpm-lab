@@ -1,9 +1,11 @@
 // The merchant's server: creates orders, signs the final presentation request
-// at paymentauthorize, and decrypts the wallet's response.
+// at paymentauthorize, and decrypts and verifies the wallet's response.
 import { base64url, compactDecrypt, exportJWK, generateKeyPair, importJWK, importPKCS8, SignJWT, type JWK } from "jose";
 import { MERCHANT_CERT_PEM as merchantCertPem } from "../shared/merchant-cert.ts";
 import { CART, CREDENTIAL_QUERY, TRANSACTION_DATA_TYPE, type PaymentTransactionData } from "../shared/checkout.ts";
+import { DEMO_ISSUER_PUBLIC_JWK } from "../shared/demo-issuer.ts";
 import type { Attempt, Order, Orders } from "./orders.ts";
+import { MalformedPresentation, verifyPresentation } from "./verify-presentation.ts";
 
 export interface ShopDeps {
 	orders: DurableObjectNamespace<Orders>;
@@ -104,11 +106,7 @@ async function signRequest(shopOrigin: string, body: Record<string, unknown>, de
 	return json({ protocol: "openid4vp-v1-signed", data: { request: requestObject } });
 }
 
-async function sha256(text: string): Promise<string> {
-	return base64url.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
-}
-
-/** Decrypts the wallet's response and checks what step 2's placeholder presentation carries. */
+/** Decrypts the wallet's response and verifies the SD-JWT VC presentation inside. */
 async function complete(shopOrigin: string, body: Record<string, unknown>, deps: ShopDeps): Promise<Response> {
 	const stub = orderStub(deps, body.orderId);
 	const order = await stub?.get();
@@ -116,6 +114,7 @@ async function complete(shopOrigin: string, body: Record<string, unknown>, deps:
 	const jwe = (body.response as { data?: { response?: unknown } } | undefined)?.data?.response;
 	if (typeof jwe !== "string") return json({ error: "bad_response" }, 400);
 
+	// The response key identifies the attempt, and with it the nonce and amount.
 	let attempt: Attempt | undefined;
 	let plaintext: Uint8Array;
 	try {
@@ -128,25 +127,33 @@ async function complete(shopOrigin: string, body: Record<string, unknown>, deps:
 		return json({ error: "cannot_decrypt" }, 400);
 	}
 
-	const response = JSON.parse(new TextDecoder().decode(plaintext)) as { vp_token?: Record<string, string[]> };
-	const encoded = response.vp_token?.card?.[0];
-	if (!encoded) return json({ error: "no_presentation" }, 400);
-	const presentation = JSON.parse(new TextDecoder().decode(base64url.decode(encoded))) as {
-		claims: Record<string, string>;
-		nonce: string;
-		aud: string;
-		transaction_data_hashes: string[];
-	};
+	let presentation: unknown;
+	try {
+		const response = JSON.parse(new TextDecoder().decode(plaintext)) as { vp_token?: Record<string, unknown> };
+		presentation = (response.vp_token?.card as unknown[] | undefined)?.[0];
+	} catch {
+		// Falls through to no_presentation.
+	}
+	if (typeof presentation !== "string") return json({ error: "no_presentation" }, 400);
 
-	const expectedHashes = await Promise.all(attempt!.transactionData.map(sha256));
-	const checks = {
-		nonce: presentation.nonce === attempt!.nonce,
-		audience: presentation.aud === `origin:${shopOrigin}`,
-		amount: expectedHashes.every((h) => presentation.transaction_data_hashes?.includes(h)),
-	};
-	if (!checks.nonce || !checks.audience || !checks.amount) return json({ error: "checks_failed", checks }, 400);
+	const query = CREDENTIAL_QUERY.credentials.find((q) => q.id === "card")!;
+	let verified;
+	try {
+		verified = await verifyPresentation(presentation, {
+			issuerKey: DEMO_ISSUER_PUBLIC_JWK,
+			nonce: attempt!.nonce,
+			audience: `origin:${shopOrigin}`,
+			transactionData: attempt!.transactionData,
+			requiredClaims: query.claims.map((c) => c.path[0]!),
+		});
+	} catch (e) {
+		if (e instanceof MalformedPresentation) return json({ error: "malformed_presentation", reason: e.message }, 400);
+		throw e;
+	}
+	const { checks, disclosed, undisclosed } = verified;
+	if (!verified.ok) return json({ error: "checks_failed", checks }, 400);
 
-	const outcome = await stub.markPaid(presentation.nonce);
+	const outcome = await stub.markPaid(verified.nonce!);
 	if (outcome !== "paid") return json({ error: outcome }, 409);
-	return json({ status: "paid", amount: order.total, disclosed: presentation.claims, checks });
+	return json({ status: "paid", amount: order.total, disclosed, undisclosed, checks });
 }
