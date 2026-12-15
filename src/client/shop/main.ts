@@ -14,8 +14,6 @@ installPolyfill();
 const log = document.getElementById("log")!;
 const result = document.getElementById("result")!;
 const buy = document.getElementById("buy") as HTMLButtonElement;
-const fallback = document.getElementById("fallback")!;
-const cardForm = document.getElementById("card-form") as HTMLFormElement;
 
 /** The merchant console: only what the merchant page itself can observe. */
 function note(title: string, detail?: unknown): void {
@@ -38,7 +36,6 @@ async function postJson(path: string, body: unknown): Promise<Response> {
 buy.addEventListener("click", async () => {
 	result.textContent = "";
 	result.className = "";
-	fallback.hidden = true;
 	buy.disabled = true;
 
 	// Create the order alongside show(), which must run inside the click.
@@ -90,12 +87,6 @@ buy.addEventListener("click", async () => {
 		const e = error as Error;
 		note(`show() rejected: ${e.name}`, { message: e.message });
 		showResult(false, e.name === "AbortError" ? "Checkout cancelled." : `Payment failed (${e.name}).`);
-		// The merchant cannot tell a user who declined from one with no matching
-		// card (spec: "No matching instrument behavior"), so it offers everyone
-		// another way to pay.
-		cardForm.hidden = true;
-		document.getElementById("pay-another-way")!.hidden = false;
-		fallback.hidden = false;
 	} finally {
 		buy.disabled = false;
 	}
@@ -117,22 +108,5 @@ function showResult(ok: boolean, text: string): void {
 	result.className = ok ? "ok" : "fail";
 }
 
-document.getElementById("pay-another-way")!.addEventListener("click", () => {
-	note("Pay another way: card form");
-	document.getElementById("pay-another-way")!.hidden = true;
-	cardForm.hidden = false;
-	cardForm.scrollIntoView({ block: "start", behavior: "smooth" });
-	cardForm.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus({ preventScroll: true });
-});
-
-// A stub: a real merchant would send the card to its payment provider.
-cardForm.addEventListener("submit", (event) => {
-	event.preventDefault();
-	note("card form submitted (lab stub: nothing sent)");
-	fallback.hidden = true;
-	showResult(true, `Paid ${formatTotal()} by card (lab stub: nothing was sent).`);
-});
-
 document.getElementById("price")!.textContent = formatTotal();
-document.querySelector(".form-total")!.textContent = formatTotal();
 document.getElementById("clear")!.addEventListener("click", () => log.replaceChildren());

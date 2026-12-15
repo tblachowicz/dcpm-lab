@@ -110,9 +110,9 @@ Branding is generic: card art is generated, showing the network name as text plu
 | 1 | Mastercard ...4444 | none | Baseline flow end to end |
 | 2 | Mastercard ...4444, Visa ...1111 | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
 | 3 | Mastercard ...4444 | Visa ...1111 | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
-| 4 | none | none | No matching card, fallback 4a |
+| 4 | none | none | No matching card, fallback 4a (exactly as the spec defines it) |
 
-Fallback 4a: DCPM is the only method in the `PaymentRequest`. The sheet still opens, shows no cards, and explains that this merchant accepts cards from digital wallets and how to add one. It offers no Pay button, only Cancel and one "Open <wallet>" button per wallet on the phone. Cancelling, or leaving to open a wallet, rejects `show()` with the same `AbortError` and message as any cancellation, identical to a user who has cards and cancels; leaving then opens the wallet as an app over the screen, whose back button returns to the browser. The wallet app explains that cards come from the lab's scenario, since adding cards is out of scope. The shop then offers "Pay another way" to every user whose checkout failed or was cancelled, since it cannot tell the cases apart. It opens a stub card form with read-only demo values (so the browser's own card autofill never offers the presenter's real cards), and submitting it sends nothing.
+Fallback 4a follows the spec's "No matching instrument behavior" literally, and adds nothing to it. DCPM is the only method in the `PaymentRequest`, so the method still appears and its sheet is still presented, showing no available instruments. The user can only cancel: the sheet has no Pay button, and Cancel rejects `show()` with an `AbortError`, exactly as for a user who had matching instruments but declined. The sheet uses the opportunity the spec's note describes, explaining why no instrument is available (the merchant accepts payment cards the user doesn't hold yet) and how to add one to a wallet; the spec gives no wording, so the text follows the note. How cards are added is out of scope, so the sheet offers no way to do it. The shop shows "Checkout cancelled." as for any cancellation.
 
 Spec gap surfaced in the inspector: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInstrument()`, which could reveal that the user has no matching card. The stand-in answers it the same way as `canMakePayment()`.
 
@@ -136,10 +136,11 @@ A panel on the lab stage, beside the phone, labelled as lab tooling, not part of
 3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them. Done; `npm run e2e` also asserts every verification check and the disclosed claims.
 4. Phone emulation: lab stage with the phone, Chrome-on-Android browser stand-in with the sheet as a bottom sheet beside the tab, wallet as a system prompt, mobile shop page, iOS placeholder.
 5. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync. Done; `npm run e2e` runs all four scenarios, checking the cards listed, a new `instrumentHandle` per selection, an unchanged total, which wallet receives the request, and (scenario 4) the empty sheet and `AbortError`.
-6. Scenario 4 with fallback 4a. Done; `npm run e2e` follows the empty sheet into Green Wallet and pays another way, and also cancels scenario 1 (case `1c`) and checks that the merchant console shows exactly the same events in both cases.
+6. Scenario 4 with fallback 4a. Done, as the spec defines it; `npm run e2e` checks the empty sheet (no instruments, no Pay), the `AbortError`, and that the merchant console shows exactly the same events as for a user who has a card and cancels (case `1c`).
 7. Inspector.
 8. Lab controls (authentication mode, error toggles).
 
 ## Deferred
 
 - iOS and Safari, cross-device wallet flow, fallbacks 4b and 4c.
+- A merchant "Pay another way" offer after a cancelled checkout. Not in the spec; built once on 2026-12-15 and removed so that scenario 4 shows only spec behaviour. May be reconsidered later.

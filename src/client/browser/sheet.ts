@@ -16,7 +16,7 @@ import type {
 } from "../../shared/protocol.ts";
 import type { Platform } from "../../shared/platforms.ts";
 import { originFor } from "../../shared/sites.ts";
-import { WALLET_SITES, WALLETS, type InstrumentRecord, type WalletSite } from "../../shared/wallets.ts";
+import { WALLETS, type InstrumentRecord } from "../../shared/wallets.ts";
 import { matchingQueryId, matchingRecords, metadataFor } from "./instruments.ts";
 import { validateSignedRequest } from "./validate.ts";
 
@@ -45,8 +45,6 @@ export interface SheetHost {
 	systemLayer: HTMLElement;
 	/** True if the message was sent by the page in the tab. */
 	fromTab: (event: MessageEvent) => boolean;
-	/** Opens a credential manager's app, for a user who leaves the sheet to add a card. */
-	openWallet: (wallet: WalletSite) => void;
 }
 
 let host: SheetHost;
@@ -225,19 +223,9 @@ function invokeWallet(present: PresentRequest, instrument: InstrumentRecord): Pr
 	});
 }
 
-/** Every cancellation, including leaving to add a card, rejects show() identically (spec: "No matching instrument behavior"). */
-const CANCELLED: SerializedError = { name: "AbortError", message: "The user cancelled the payment." };
-
 function cancel(): void {
 	if (!session || ["AUTHENTICATING", "PROCESSING", "DONE"].includes(session.state)) return;
-	fail(CANCELLED);
-}
-
-/** The user follows the empty sheet's guidance: the sheet closes as cancelled, then the wallet opens. */
-function leaveToAddCard(wallet: WalletSite): void {
-	if (!session || session.instruments.length > 0) return;
-	fail(CANCELLED);
-	host.openWallet(wallet);
+	fail({ name: "AbortError", message: "The user cancelled the payment." });
 }
 
 function finish(result: "success" | "fail" | "unknown"): void {
@@ -318,14 +306,12 @@ function render(): void {
 		: h(
 				"section",
 				{ className: "empty" },
+				// Spec: the sheet still appears, showing no available instruments. Its
+				// note suggests explaining why (the merchant accepts payment credentials
+				// the user doesn't hold yet) and how to add one to a credential manager.
 				h("h2", {}, "No cards available"),
-				h("p", {}, `${new URL(s.merchantOrigin).host} accepts payment cards held in a digital wallet. None of the wallets on this phone has a matching card.`),
-				h("p", {}, "To add one, open a wallet, then start checkout again."),
-				h(
-					"div",
-					{ className: "add-card" },
-					...WALLET_SITES.map((w) => h("button", { "data-key": `add-${w}`, className: "tonal", onclick: () => leaveToAddCard(w) }, `Open ${WALLETS[w].name}`)),
-				),
+				h("p", {}, `${new URL(s.merchantOrigin).host} accepts payment cards you don't hold yet.`),
+				h("p", {}, "To pay this way, add a card to a wallet on this phone, then start checkout again."),
 			);
 
 	const status = h(
@@ -352,7 +338,7 @@ function render(): void {
 			"footer",
 			{},
 			h("button", { "data-key": "cancel", className: "secondary", onclick: cancel, disabled: ["AUTHENTICATING", "PROCESSING", "DONE"].includes(s.state) }, "Cancel"),
-			// With no card to choose, the user can only cancel; there is nothing to pay with.
+			// Spec: with no matching instrument "the user can only cancel".
 			s.instruments.length ? h("button", { "data-key": "pay", className: "primary", onclick: () => void authorize(), disabled: s.state !== "READY" }, "Pay") : null,
 		),
 	);

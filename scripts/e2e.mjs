@@ -18,17 +18,17 @@ const VISA_GREEN = { wallet: "green-wallet", id: "card-visa-1111", network: "vis
 const VISA_ORANGE = { ...VISA_GREEN, wallet: "orange-wallet" };
 
 /**
- * Test cases: the scenario, how many cards the sheet lists, and either the cards
- * the test taps in order (the last one pays) or how the user leaves the sheet.
+ * Test cases: the scenario, how many cards the sheet lists, and the cards the
+ * test taps in order (the last one pays). With no taps, the user cancels.
  */
 const CASES = {
 	1: { scenario: "1", listed: 1, taps: [MASTERCARD] },
 	2: { scenario: "2", listed: 2, taps: [MASTERCARD, VISA_GREEN] },
 	3: { scenario: "3", listed: 2, taps: [VISA_ORANGE] },
-	// No cards: follow the sheet's guidance into Green Wallet, then pay another way.
-	4: { scenario: "4", listed: 0, leave: "add-green-wallet" },
+	// No matching card: the empty sheet, where the user can only cancel.
+	4: { scenario: "4", listed: 0, taps: [] },
 	// Cards, but the user cancels: the merchant must see exactly what it sees in case 4.
-	"1c": { scenario: "1", listed: 1, leave: "cancel" },
+	"1c": { scenario: "1", listed: 1, taps: [] },
 };
 const cancelled = {};
 
@@ -49,22 +49,6 @@ async function frameAt(page, match) {
 		await new Promise((r) => setTimeout(r, 100));
 	}
 	throw new Error(`No frame for ${match}`);
-}
-
-/**
- * Like frameAt, but waits until the frame shows `selector`, looking the frame
- * up again on each try: a frame found early may still hold its initial document.
- */
-async function frameWith(page, match, selector) {
-	const deadline = Date.now() + 15_000;
-	while (Date.now() < deadline) {
-		for (const frame of page.frames()) {
-			const url = URL.parse(frame.url());
-			if (url && match(url) && (await frame.$(selector).catch(() => null))) return frame;
-		}
-		await new Promise((r) => setTimeout(r, 100));
-	}
-	throw new Error(`No frame for ${match} showing ${selector}`);
 }
 
 /** Waits for finite animations (sheets sliding in) to finish, so clicks land where things end up. */
@@ -103,20 +87,13 @@ async function run(id, page) {
 	if (listed.length !== scenario.listed) fail(`sheet lists ${listed.length} cards, expected ${scenario.listed}`);
 	await shot("sheet-open");
 
-	if (scenario.leave) {
+	if (scenario.taps.length === 0) {
 		if (scenario.listed === 0) {
 			if (!(await phone.$(".empty"))) fail("the empty sheet is not shown");
+			// Spec: with no matching instrument, "the user can only cancel".
 			if (await phone.$('[data-key="pay"]')) fail("the empty sheet offers Pay");
 		}
-		await phone.click(`[data-key="${scenario.leave}"]`);
-		if (scenario.leave.startsWith("add-")) {
-			const app = await frameWith(page, (u) => u.searchParams.get("app") === "1", ".back");
-			if (!new URL(app.url()).hostname.startsWith(`${scenario.leave.slice(4)}.`)) fail(`opened ${app.url()}`);
-			await settled(phone);
-			await shot("wallet-app");
-			await app.click(".back");
-			await phone.waitForFunction(() => !document.querySelector(".app-frame"));
-		}
+		await phone.click('[data-key="cancel"]');
 		await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 10_000 });
 		const result = await shop.$eval("#result", (el) => el.textContent);
 		const log = await merchantConsole(shop);
@@ -124,15 +101,6 @@ async function run(id, page) {
 		if (result !== "Checkout cancelled.") fail(`unexpected result: ${result}`);
 		if (!log.some((e) => e.title === "show() rejected: AbortError")) fail("show() did not reject with AbortError");
 		cancelled[id] = log;
-
-		// Fallback 4a: the merchant offers another way to pay to everyone who cancelled.
-		await shop.click("#pay-another-way");
-		await shop.waitForSelector("#card-form:not([hidden])");
-		await shot("pay-another-way");
-		await shop.click('#card-form button[type="submit"]');
-		const paid = await shop.$eval("#result", (el) => el.textContent);
-		console.log(`Case ${id}: ${paid}`);
-		if (!paid?.startsWith("Paid") || !paid.includes("stub")) fail(`unexpected fallback result: ${paid}`);
 		return;
 	}
 
@@ -197,7 +165,8 @@ try {
 			}
 		}
 	}
-	// Anti-enumeration: a user with no card and one who cancels look the same to the merchant.
+	// Spec failure table: "no instrument matches and the user cancels the empty
+	// sheet" and "the user cancels" are indistinguishable to the merchant.
 	if (cancelled["4"] && cancelled["1c"] && JSON.stringify(cancelled["4"]) !== JSON.stringify(cancelled["1c"])) {
 		problems.push(`the merchant can tell "no card" from "cancelled":\n${JSON.stringify(cancelled["4"])}\n${JSON.stringify(cancelled["1c"])}`);
 	}

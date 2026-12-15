@@ -7,7 +7,6 @@
 //   ?bars=0                 omit the emulated status and navigation bars (real phones)
 import { platformFrom } from "../../shared/platforms.ts";
 import { originFor, siteForHost } from "../../shared/sites.ts";
-import { WALLETS } from "../../shared/wallets.ts";
 import { startSheet } from "./sheet.ts";
 
 const params = new URLSearchParams(location.search);
@@ -35,27 +34,11 @@ if (platform === "ios") {
 	void import("./platforms/android.ts").then(({ renderAndroid }) => {
 		const url = tabUrl();
 		const screen = renderAndroid(phone, { url, showBars });
-		let app: HTMLIFrameElement | null = null;
 		startSheet({
 			platform,
 			root: screen.sheetLayer,
 			systemLayer: screen.systemLayer,
 			fromTab: (event) => event.source === screen.tab.contentWindow && event.origin === url.origin,
-			openWallet: (wallet) => {
-				app?.remove();
-				app = document.createElement("iframe");
-				app.className = "app-frame";
-				app.title = `${WALLETS[wallet].name} app`;
-				app.src = `${originFor(wallet, location.origin)}/?platform=${platform}&app=1`;
-				screen.systemLayer.append(app);
-			},
-		});
-		// The app's back button: return to the browser.
-		window.addEventListener("message", (event) => {
-			if (app && event.source === app.contentWindow && event.data?.type === "dcpm:close-app") {
-				app.remove();
-				app = null;
-			}
 		});
 	});
 }
