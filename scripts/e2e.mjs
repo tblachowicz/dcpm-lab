@@ -10,7 +10,7 @@ import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
-const only = (process.argv[4] ?? "1,2,3,4,1c,browser-auth,decline,amount,wallet-cancel,access-denied,timeout").split(",");
+const only = (process.argv[4] ?? "1,2,3,4,1c,browser-auth,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -112,7 +112,27 @@ async function merchantConsole(shop) {
 	return entries.reverse().map((e) => ({ title: e.title, detail: e.detail ? JSON.parse(e.detail) : undefined }));
 }
 
+/** The title link goes home and starts over with the defaults. */
+async function home(page) {
+	const fail = (message) => problems.push(`case home: ${message}`);
+	const url = new URL(labUrl);
+	url.searchParams.set("scenario", "3");
+	url.searchParams.set("auth", "browser");
+	url.searchParams.set("fault", "decline");
+	await page.goto(url.href, { waitUntil: "networkidle0" });
+	await page.waitForSelector(".panel .home");
+	await Promise.all([page.waitForNavigation({ waitUntil: "networkidle0" }), page.click(".panel .home")]);
+	if (new URL(page.url()).pathname !== "/" || new URL(page.url()).search !== "") fail(`went to ${page.url()}`);
+	const checked = await page.$$eval('[aria-checked="true"]', (els) => els.map((e) => e.value));
+	const fault = await page.$eval(".faults", (el) => el.value);
+	if (checked.join() !== "android,1,wallet" || fault !== "none") fail(`stage starts with ${checked.join()} and fault ${fault}`);
+	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
+	if (new URL(shop.url()).search !== "") fail(`shop loaded with ${shop.url()}`);
+	console.log(`Case home: ${checked.join()}, fault ${fault}`);
+}
+
 async function run(id, page) {
+	if (id === "home") return home(page);
 	const scenario = CASES[id];
 	const fail = (message) => problems.push(`case ${id}: ${message}`);
 	let step = 0;
