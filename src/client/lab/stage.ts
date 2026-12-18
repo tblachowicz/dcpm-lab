@@ -5,7 +5,7 @@ import { PHONE_VIEWPORT, PLATFORMS, platformFrom, type Platform } from "../../sh
 import type { SetCards, SyncReply } from "../../shared/protocol.ts";
 import { AUTH_MODES, authModeFrom, FAULTS, faultFrom, SHOP_CHECKOUT_PARAM, SHOP_FAULT_PARAM, type AuthMode, type Fault } from "../../shared/lab-controls.ts";
 import { originFor, type Site } from "../../shared/sites.ts";
-import { ACCOUNT_TYPE_NAMES, DEFAULT_SCENARIO, NETWORK_NAMES, SCENARIOS, scenarioFrom, WALLET_SITES, WALLETS, type Instrument, type ScenarioId, type WalletSite } from "../../shared/wallets.ts";
+import { ACCOUNT_TYPE_NAMES, DEFAULT_SCENARIO, FUNDING_TYPE_NAMES, SCENARIOS, scenarioFrom, WALLET_SITES, WALLETS, type Instrument, type ScenarioId, type WalletSite } from "../../shared/wallets.ts";
 import { startInspector } from "./inspector.ts";
 import "./stage.css";
 
@@ -105,7 +105,7 @@ function setInstruments(wallet: WalletSite, instrumentIds: string[]): Promise<vo
 }
 
 const shortName = (i: Instrument) =>
-	i.kind === "card" ? `${NETWORK_NAMES[i.network]} ${i.last4}` : `${i.bank} ${ACCOUNT_TYPE_NAMES[i.accountType].toLowerCase()} account ${i.last4}`;
+	i.kind === "card" ? `${i.bank} ${FUNDING_TYPE_NAMES[i.fundingType].toLowerCase()} card ${i.last4}` : `${i.bank} ${ACCOUNT_TYPE_NAMES[i.accountType].toLowerCase()} account ${i.last4}`;
 
 function describeScenario(): void {
 	const s = SCENARIOS[scenario];

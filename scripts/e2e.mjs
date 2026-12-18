@@ -14,18 +14,19 @@ const only = (process.argv[4] ?? "1,2,3,4,1c,5a-card,5a-bank,5b-card,5b-bank,bro
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
-const MASTERCARD = { wallet: "yellow-wallet", id: "card-mc-4444", kind: "card", network: "mastercard", last4: "4444" };
-const VISA_YELLOW = { wallet: "yellow-wallet", id: "card-visa-1111", kind: "card", network: "visa", last4: "1111" };
-const VISA_ORANGE = { ...VISA_YELLOW, wallet: "orange-wallet" };
-const CHECKING = { wallet: "yellow-wallet", id: "bank-chk-6789", kind: "bank", bank: "Lab Bank", accountType: "checking", last4: "6789" };
+const BLUE_DEBIT = { wallet: "yellow-wallet", id: "card-blue-debit-4444", kind: "card", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
+const PURPLE_YELLOW = { wallet: "yellow-wallet", id: "card-purple-credit-1111", kind: "card", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
+const PURPLE_ORANGE = { ...PURPLE_YELLOW, wallet: "orange-wallet" };
+const CHECKING = { wallet: "yellow-wallet", id: "bank-chk-6789", kind: "bank", bank: "Blue Bank", accountType: "checking", last4: "6789" };
 
 /** What the merchant learns about each kind at paymentmethodchange, and the claims it asks for. */
 const QUERY_ID = { card: "card", bank: "bank" };
-const expectedMetadata = (i) => (i.kind === "card" ? { network: i.network, instrumentType: "card" } : { instrumentType: "bank-transfer", accountType: i.accountType });
-const expectedDisclosed = (i) => (i.kind === "card" ? { network: i.network, last4: i.last4 } : { bank: i.bank, last4: i.last4 });
+const expectedMetadata = (i) => (i.kind === "card" ? { fundingType: i.fundingType, instrumentType: "card" } : { instrumentType: "bank-transfer", accountType: i.accountType });
+const expectedDisclosed = (i) => (i.kind === "card" ? { bank: i.bank, last4: i.last4 } : { bank: i.bank, last4: i.last4 });
 /** Same keys and values, in any order. */
-const same = (a, b) => JSON.stringify(Object.entries(a ?? {}).sort()) === JSON.stringify(Object.entries(b ?? {}).sort());
-const keptBack = (i) => (i.kind === "card" ? "art" : "account_type, art");
+const sorted = (o) => Object.entries(o ?? {}).sort(([x], [y]) => x.localeCompare(y));
+const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+const keptBack = (i) => (i.kind === "card" ? "funding_type, art" : "account_type, art");
 
 /**
  * Test cases: the scenario, how many cards the sheet lists, and the cards the
@@ -34,25 +35,25 @@ const keptBack = (i) => (i.kind === "card" ? "art" : "account_type, art");
  * what happens once the user taps Pay, if not a payment.
  */
 const CASES = {
-	1: { scenario: "1", listed: 1, taps: [MASTERCARD] },
-	2: { scenario: "2", listed: 2, taps: [MASTERCARD, VISA_YELLOW] },
-	3: { scenario: "3", listed: 2, taps: [VISA_ORANGE] },
+	1: { scenario: "1", listed: 1, taps: [BLUE_DEBIT] },
+	2: { scenario: "2", listed: 2, taps: [BLUE_DEBIT, PURPLE_YELLOW] },
+	3: { scenario: "3", listed: 2, taps: [PURPLE_ORANGE] },
 	// No matching card: the empty sheet, where the user can only cancel.
 	4: { scenario: "4", listed: 0, taps: [] },
 	// Cards, but the user cancels: the merchant must see exactly what it sees in case 4.
 	"1c": { scenario: "1", listed: 1, taps: [] },
 	// Card and bank account. Cards are $2.00 cheaper; the total follows the last tap.
-	"5a-card": { scenario: "5a", listed: 2, taps: [MASTERCARD], total: "20.50" },
-	"5a-bank": { scenario: "5a", listed: 2, taps: [MASTERCARD, CHECKING], total: "22.50" },
-	"5b-card": { scenario: "5b", button: "card", listed: 1, taps: [MASTERCARD], total: "20.50" },
+	"5a-card": { scenario: "5a", listed: 2, taps: [BLUE_DEBIT], total: "20.50" },
+	"5a-bank": { scenario: "5a", listed: 2, taps: [BLUE_DEBIT, CHECKING], total: "22.50" },
+	"5b-card": { scenario: "5b", button: "card", listed: 1, taps: [BLUE_DEBIT], total: "20.50" },
 	"5b-bank": { scenario: "5b", button: "bank", listed: 1, taps: [CHECKING], total: "22.50" },
 	// Lab controls.
-	"browser-auth": { scenario: "1", listed: 1, taps: [MASTERCARD], auth: "browser" },
-	decline: { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "decline", after: "declined" },
-	amount: { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "amount", after: "security-error" },
-	"wallet-cancel": { scenario: "1", listed: 1, taps: [MASTERCARD], after: "wallet-cancel" },
-	"access-denied": { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "access-denied", after: "wallet-cancel" },
-	timeout: { scenario: "1", listed: 1, taps: [MASTERCARD], fault: "timeout", after: "timeout" },
+	"browser-auth": { scenario: "1", listed: 1, taps: [BLUE_DEBIT], auth: "browser" },
+	decline: { scenario: "1", listed: 1, taps: [BLUE_DEBIT], fault: "decline", after: "declined" },
+	amount: { scenario: "1", listed: 1, taps: [BLUE_DEBIT], fault: "amount", after: "security-error" },
+	"wallet-cancel": { scenario: "1", listed: 1, taps: [BLUE_DEBIT], after: "wallet-cancel" },
+	"access-denied": { scenario: "1", listed: 1, taps: [BLUE_DEBIT], fault: "access-denied", after: "wallet-cancel" },
+	timeout: { scenario: "1", listed: 1, taps: [BLUE_DEBIT], fault: "timeout", after: "timeout" },
 };
 
 /** The inspector's steps once the user has tapped Pay, for each `after`. */
@@ -350,7 +351,13 @@ try {
 			problems.push(`case ${id} failed: ${e.message}`);
 			if (shots) await page.screenshot({ path: `${shots}/s${id}-failure.png` }).catch(() => {});
 			for (const frame of page.frames()) {
-				const text = await frame.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+				// A frame can detach while we read it (the sheet closes); puppeteer then throws synchronously.
+				let text = "";
+				try {
+					text = await frame.evaluate(() => document.body?.innerText ?? "");
+				} catch {
+					text = "(detached)";
+				}
 				problems.push(`  frame ${frame.url()}: ${text.replace(/\s+/g, " ").trim().slice(0, 300)}`);
 			}
 		}

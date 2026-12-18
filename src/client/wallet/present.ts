@@ -92,7 +92,7 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 }
 
 const CLAIM_LABELS: Record<Instrument["kind"], Record<string, string>> = {
-	card: { network: "Card network", last4: "Last 4 digits of the card number", art: "Card design" },
+	card: { bank: "Bank name", funding_type: "Debit or credit", last4: "Last 4 digits of the card number", art: "Card design" },
 	bank: { bank: "Bank name", account_type: "Account type", last4: "Last 4 digits of the account number", art: "Account design" },
 };
 

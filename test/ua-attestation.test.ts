@@ -73,7 +73,7 @@ describe("browser authentication attestation", () => {
 		["another wallet", { aud: "https://orange-wallet.dcpm-lab.loft70.net" }],
 		["another browser origin", { iss: "https://evil.example" }],
 		["another merchant", { origin: "https://evil.example" }],
-		["another card", { instrument: "card-visa-1111" }],
+		["another card", { instrument: "card-purple-credit-1111" }],
 		["another amount", { amount: { currency: "USD", value: "1.00" } }],
 		["an old authentication", { auth_time: NOW - 600 }],
 		["a weak method", { amr: ["user"] }],

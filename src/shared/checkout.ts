@@ -11,7 +11,7 @@ const CARD_QUERY = {
 	id: "card",
 	format: "dc+sd-jwt",
 	meta: { vct_values: [PAYMENT_CARD_VCT] },
-	claims: [{ path: ["network"] }, { path: ["last4"] }],
+	claims: [{ path: ["bank"] }, { path: ["last4"] }],
 };
 const BANK_QUERY = {
 	id: "bank",

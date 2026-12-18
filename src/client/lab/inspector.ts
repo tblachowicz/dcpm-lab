@@ -128,7 +128,7 @@ const STEPS: Record<StepId, Step> = {
 		to: "shop",
 		label: () => "paymentmethodchange",
 		explain:
-			"The user chose an instrument. The merchant gets the id of the credential query it matched (\"card\" or \"bank\"), a fresh instrumentHandle and coarse metadata (network for a card, accountType for a bank account), so it can update the price (spec: \"Instrument selection\").",
+			"The user chose an instrument. The merchant gets the id of the credential query it matched (\"card\" or \"bank\"), a fresh instrumentHandle and coarse metadata (funding type for a card, accountType for a bank account), so it can update the price (spec: \"Instrument selection\").",
 		merchant: (d) => [
 			`type: ${d.methodDetails?.type}`,
 			`instrumentHandle: ${d.methodDetails?.instrumentHandle} (new for every selection)`,

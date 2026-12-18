@@ -4,12 +4,12 @@
 // cannot add or replace another wallet's cards.
 import type { SyncRecords, SyncReply } from "../../shared/protocol.ts";
 import { originFor, siteForHost } from "../../shared/sites.ts";
-import type { AccountType, InstrumentRecord, Network, WalletSite } from "../../shared/wallets.ts";
+import type { AccountType, FundingType, InstrumentRecord, WalletSite } from "../../shared/wallets.ts";
 import { VCT_FOR_KIND } from "../../shared/wallets.ts";
 import { attestationPublicKey } from "./attestation.ts";
 import { storeWalletRecords } from "./instruments.ts";
 
-const NETWORKS: readonly Network[] = ["mastercard", "visa"];
+const FUNDING_TYPES: readonly FundingType[] = ["debit", "credit"];
 const ACCOUNT_TYPES: readonly AccountType[] = ["checking", "savings"];
 
 function walletOf(origin: string): WalletSite | null {
@@ -24,7 +24,10 @@ function isRecord(value: unknown, wallet: WalletSite): value is InstrumentRecord
 	if (typeof r.displayName !== "string" || typeof r.art !== "object" || r.art === null || !/^\d{4}$/.test(r.art.last4)) return false;
 	const a = r.attributes;
 	if (r.art.kind === "card") {
-		return r.type === VCT_FOR_KIND.card && NETWORKS.includes(r.art.network) && a?.instrumentCategory === "card" && a.network === r.art.network;
+		return (
+			r.type === VCT_FOR_KIND.card && typeof r.art.bank === "string" && r.art.bank.length <= 40 && FUNDING_TYPES.includes(r.art.fundingType) &&
+			a?.instrumentCategory === "card" && a.fundingType === r.art.fundingType
+		);
 	}
 	if (r.art.kind === "bank") {
 		return (

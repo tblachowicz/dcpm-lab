@@ -49,7 +49,7 @@ function isP256PublicKey(jwk: JWK | undefined): jwk is JWK {
 /** The instrument's claims, every one selectively disclosable. */
 function claimsOf(instrument: Instrument): Record<string, string> {
 	const art = `data:image/svg+xml,${encodeURIComponent(instrumentArtSvg(artOf(instrument)))}`;
-	if (instrument.kind === "card") return { network: instrument.network, last4: instrument.last4, art };
+	if (instrument.kind === "card") return { bank: instrument.bank, funding_type: instrument.fundingType, last4: instrument.last4, art };
 	return { bank: instrument.bank, account_type: instrument.accountType, last4: instrument.last4, art };
 }
 

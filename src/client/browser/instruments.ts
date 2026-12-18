@@ -59,7 +59,7 @@ export function matchingRecords(credentialQuery: unknown): InstrumentRecord[] {
 }
 
 // The browser's controlled value sets (spec: "Entropy constraints").
-const NETWORKS = new Set(["mastercard", "visa", "amex", "discover"]);
+const FUNDING_TYPES = new Set(["debit", "credit", "prepaid", "charge"]);
 const INSTRUMENT_TYPES = new Set(["card", "bank-transfer"]);
 const ACCOUNT_TYPES = new Set(["checking", "savings"]);
 
@@ -68,8 +68,8 @@ export function metadataFor(record: InstrumentRecord): DigitalCredentialMetadata
 	const metadata: DigitalCredentialMetadata = {};
 	const a = record.attributes;
 	if (INSTRUMENT_TYPES.has(a.instrumentCategory)) metadata.instrumentType = a.instrumentCategory;
-	// Spec: network and fundingType for cards, accountType for bank transfer instruments.
-	if (a.instrumentCategory === "card" && NETWORKS.has(a.network)) metadata.network = a.network;
+	// Spec: fundingType for cards (the lab sets no network), accountType for bank transfer instruments.
+	if (a.instrumentCategory === "card" && FUNDING_TYPES.has(a.fundingType)) metadata.fundingType = a.fundingType;
 	if (a.instrumentCategory === "bank-transfer" && ACCOUNT_TYPES.has(a.accountType)) metadata.accountType = a.accountType;
 	return Object.keys(metadata).length > 0 ? metadata : undefined;
 }

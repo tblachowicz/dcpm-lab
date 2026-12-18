@@ -16,14 +16,16 @@ export const WALLETS: Record<WalletSite, WalletInfo> = {
 	"orange-wallet": { site: "orange-wallet", name: "Orange Wallet", color: "#d0621b" },
 };
 
-export type Network = "mastercard" | "visa";
+export type FundingType = "debit" | "credit";
 export type AccountType = "checking" | "savings";
 
 export interface Card {
 	kind: "card";
 	/** Wallet-scoped instrument id. Never shown to the merchant. */
 	id: string;
-	network: Network;
+	/** The issuing bank, shown as text. */
+	bank: string;
+	fundingType: FundingType;
 	last4: string;
 }
 
@@ -41,23 +43,23 @@ export type Instrument = Card | BankAccount;
 /** What the sheet and wallet draw: the instrument without its id. */
 export type InstrumentArt = Omit<Card, "id"> | Omit<BankAccount, "id">;
 
-export const NETWORK_NAMES: Record<Network, string> = { mastercard: "Mastercard", visa: "Visa" };
+export const FUNDING_TYPE_NAMES: Record<FundingType, string> = { debit: "Debit", credit: "Credit" };
 export const ACCOUNT_TYPE_NAMES: Record<AccountType, string> = { checking: "Checking", savings: "Savings" };
 
-/** "Mastercard •••• 4444", "Lab Bank Checking •••• 6789". */
+/** "Blue Bank Debit Card •••• 4444", "Blue Bank Checking •••• 6789". */
 export function instrumentName(i: InstrumentArt): string {
-	return i.kind === "card" ? `${NETWORK_NAMES[i.network]} •••• ${i.last4}` : `${i.bank} ${ACCOUNT_TYPE_NAMES[i.accountType]} •••• ${i.last4}`;
+	return i.kind === "card" ? `${i.bank} ${FUNDING_TYPE_NAMES[i.fundingType]} Card •••• ${i.last4}` : `${i.bank} ${ACCOUNT_TYPE_NAMES[i.accountType]} •••• ${i.last4}`;
 }
 
 /** The credential type that backs each kind of instrument. */
 export const VCT_FOR_KIND: Record<Instrument["kind"], string> = { card: PAYMENT_CARD_VCT, bank: BANK_ACCOUNT_VCT };
 
-const MASTERCARD: Card = { kind: "card", id: "card-mc-4444", network: "mastercard", last4: "4444" };
-const VISA: Card = { kind: "card", id: "card-visa-1111", network: "visa", last4: "1111" };
-const CHECKING: BankAccount = { kind: "bank", id: "bank-chk-6789", bank: "Lab Bank", accountType: "checking", last4: "6789" };
+const BLUE_DEBIT: Card = { kind: "card", id: "card-blue-debit-4444", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
+const PURPLE_CREDIT: Card = { kind: "card", id: "card-purple-credit-1111", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
+const CHECKING: BankAccount = { kind: "bank", id: "bank-chk-6789", bank: "Blue Bank", accountType: "checking", last4: "6789" };
 
 /** Every instrument in the lab. The demo issuer issues credentials for these only. */
-export const INSTRUMENTS: readonly Instrument[] = [MASTERCARD, VISA, CHECKING];
+export const INSTRUMENTS: readonly Instrument[] = [BLUE_DEBIT, PURPLE_CREDIT, CHECKING];
 
 export type ScenarioId = "1" | "2" | "3" | "4" | "5a" | "5b";
 
@@ -78,21 +80,21 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 		id: "1",
 		title: "One wallet, one card",
 		shows: "The baseline flow, end to end.",
-		instruments: { "yellow-wallet": [MASTERCARD], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [] },
 		checkout: "card",
 	},
 	"2": {
 		id: "2",
 		title: "One wallet, two cards",
 		shows: "Choosing between two cards in one wallet. Each selection gets a new instrumentHandle; the price stays the same whichever card is chosen.",
-		instruments: { "yellow-wallet": [MASTERCARD, VISA], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT, PURPLE_CREDIT], "orange-wallet": [] },
 		checkout: "card",
 	},
 	"3": {
 		id: "3",
 		title: "Two wallets, one card each",
 		shows: "One sheet lists cards from two wallets, each labelled with its wallet. The request goes only to the chosen wallet, which shows its own approval screen.",
-		instruments: { "yellow-wallet": [MASTERCARD], "orange-wallet": [VISA] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [PURPLE_CREDIT] },
 		checkout: "card",
 	},
 	"4": {
@@ -106,14 +108,14 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 		id: "5a",
 		title: "Card and bank account, one button",
 		shows: `One Buy now button. The credentialQuery holds a card query and a bank query, as in the spec's example, so the sheet lists both instruments and paymentmethodchange tells the shop which query the choice matched. ${CARD_AND_ACCOUNT_PRICE}`,
-		instruments: { "yellow-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT, CHECKING], "orange-wallet": [] },
 		checkout: "one-button",
 	},
 	"5b": {
 		id: "5b",
 		title: "Card and bank account, two buttons",
 		shows: `Buy with card and Buy with account. Each button's credentialQuery holds only its own query, so the sheet lists only that instrument. ${CARD_AND_ACCOUNT_PRICE}`,
-		instruments: { "yellow-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT, CHECKING], "orange-wallet": [] },
 		checkout: "two-buttons",
 	},
 };
@@ -137,7 +139,7 @@ export interface InstrumentRecord {
 	type: string;
 	displayName: string;
 	art: InstrumentArt;
-	attributes: { instrumentCategory: "card"; network: Network } | { instrumentCategory: "bank-transfer"; accountType: AccountType };
+	attributes: { instrumentCategory: "card"; fundingType: FundingType } | { instrumentCategory: "bank-transfer"; accountType: AccountType };
 }
 
 export function artOf(instrument: Instrument): InstrumentArt {
@@ -155,7 +157,7 @@ export function instrumentRecord(wallet: WalletSite, instrument: Instrument): In
 		art: artOf(instrument),
 		attributes:
 			instrument.kind === "card"
-				? { instrumentCategory: "card", network: instrument.network }
+				? { instrumentCategory: "card", fundingType: instrument.fundingType }
 				: { instrumentCategory: "bank-transfer", accountType: instrument.accountType },
 	};
 }
