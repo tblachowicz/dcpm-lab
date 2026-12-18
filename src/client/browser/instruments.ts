@@ -2,8 +2,9 @@
 import type { DigitalCredentialMetadata } from "../../shared/protocol.ts";
 import { DEFAULT_SCENARIO, scenarioRecords, WALLET_SITES, type InstrumentRecord, type WalletSite } from "../../shared/wallets.ts";
 
-// v2: records carry an instrument kind (cards and bank accounts).
-const RECORDS_KEY = "dcpm-lab:instrument-records-v2";
+// v3: cards carry a bank and funding type instead of a network. Records saved under
+// an older key are never read again.
+const RECORDS_KEY = "dcpm-lab:instrument-records-v3";
 
 /**
  * Instrument records pre-synchronized from the credential managers (spec:
@@ -14,7 +15,8 @@ export function cachedRecords(): InstrumentRecord[] {
 	const stored = localStorage.getItem(RECORDS_KEY);
 	if (stored) {
 		try {
-			return JSON.parse(stored) as InstrumentRecord[];
+			// Only wallets the lab still has: a record left by a removed wallet would break the sheet.
+			return (JSON.parse(stored) as InstrumentRecord[]).filter((r) => WALLET_SITES.includes(r.wallet));
 		} catch {
 			// Fall through to the default scenario.
 		}
