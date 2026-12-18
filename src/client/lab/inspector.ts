@@ -338,7 +338,7 @@ function lanesFor(origin: string): { lanes: Lane[]; wallet?: WalletSite } | null
 	if (!site || originFor(site, location.origin) !== origin) return null;
 	if (site === "shop") return { lanes: ["shop", "server"] };
 	if (site === "browser") return { lanes: ["browser"] };
-	if (site === "green-wallet" || site === "orange-wallet") return { lanes: ["wallet"], wallet: site };
+	if (site === "yellow-wallet" || site === "orange-wallet") return { lanes: ["wallet"], wallet: site };
 	return null;
 }
 

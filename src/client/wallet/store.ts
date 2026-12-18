@@ -8,7 +8,7 @@ const INSTRUMENTS_KEY = "dcpm-lab:instruments";
 
 export function thisWallet(): WalletInfo {
 	const site = siteForHost(location.hostname);
-	if (site !== "green-wallet" && site !== "orange-wallet") throw new Error(`Not a wallet origin: ${location.origin}`);
+	if (site !== "yellow-wallet" && site !== "orange-wallet") throw new Error(`Not a wallet origin: ${location.origin}`);
 	return WALLETS[site as WalletSite];
 }
 

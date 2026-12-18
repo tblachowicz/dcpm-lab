@@ -8,7 +8,7 @@ describe("siteForHost", () => {
 		["dcpm-lab.loft70.net", "lab"],
 		["shop.dcpm-lab.loft70.net", "shop"],
 		["browser.dcpm-lab.loft70.net", "browser"],
-		["green-wallet.dcpm-lab.loft70.net", "green-wallet"],
+		["yellow-wallet.dcpm-lab.loft70.net", "yellow-wallet"],
 		["orange-wallet.dcpm-lab.loft70.net", "orange-wallet"],
 		["SHOP.dcpm-lab.localhost", "shop"],
 		["dcpm-lab.localhost", "lab"],
@@ -27,14 +27,14 @@ describe("siteForHost", () => {
 describe("originFor", () => {
 	it("links sites within the same deployment", () => {
 		expect(originFor("browser", "https://shop.dcpm-lab.loft70.net")).toBe("https://browser.dcpm-lab.loft70.net");
-		expect(originFor("lab", "http://green-wallet.dcpm-lab.localhost:5173/x")).toBe("http://dcpm-lab.localhost:5173");
+		expect(originFor("lab", "http://yellow-wallet.dcpm-lab.localhost:5173/x")).toBe("http://dcpm-lab.localhost:5173");
 	});
 });
 
 describe("worker", () => {
 	it("reports the site for a known host", async () => {
-		const response = await exports.default.fetch("https://green-wallet.dcpm-lab.loft70.net/__health");
-		expect(await response.json()).toEqual({ site: "green-wallet", origin: "https://green-wallet.dcpm-lab.loft70.net" });
+		const response = await exports.default.fetch("https://yellow-wallet.dcpm-lab.loft70.net/__health");
+		expect(await response.json()).toEqual({ site: "yellow-wallet", origin: "https://yellow-wallet.dcpm-lab.loft70.net" });
 	});
 
 	// The asset store is not available in tests, so record what is asked of it.
@@ -68,7 +68,7 @@ describe("worker", () => {
 	});
 
 	it("cannot reach another site's pages by path", async () => {
-		expect(await assetPathFor("https://shop.dcpm-lab.loft70.net/sites/green-wallet/")).toBe("/sites/shop/sites/green-wallet/");
+		expect(await assetPathFor("https://shop.dcpm-lab.loft70.net/sites/yellow-wallet/")).toBe("/sites/shop/sites/yellow-wallet/");
 	});
 
 	it("serves shared build output unscoped", async () => {
@@ -87,7 +87,7 @@ describe("worker", () => {
 		const csp = async (url: string) => (await handle(new Request(url), fakeDeps())).headers.get("content-security-policy");
 		expect(await csp("https://browser.dcpm-lab.loft70.net/")).toBe("frame-ancestors https://dcpm-lab.loft70.net");
 		expect(await csp("https://shop.dcpm-lab.loft70.net/")).toBe("frame-ancestors https://browser.dcpm-lab.loft70.net https://dcpm-lab.loft70.net");
-		expect(await csp("https://green-wallet.dcpm-lab.loft70.net/present/")).toBe(
+		expect(await csp("https://yellow-wallet.dcpm-lab.loft70.net/present/")).toBe(
 			"frame-ancestors https://browser.dcpm-lab.loft70.net https://dcpm-lab.loft70.net",
 		);
 		expect(await csp("https://dcpm-lab.loft70.net/")).toBe("frame-ancestors 'none'");
@@ -96,7 +96,7 @@ describe("worker", () => {
 	it("lets wallets embed the browser's record sync page, and nothing else of the browser", async () => {
 		const csp = async (url: string) => (await handle(new Request(url), fakeDeps())).headers.get("content-security-policy");
 		expect(await csp("https://browser.dcpm-lab.loft70.net/sync/")).toBe(
-			"frame-ancestors https://green-wallet.dcpm-lab.loft70.net https://orange-wallet.dcpm-lab.loft70.net https://dcpm-lab.loft70.net",
+			"frame-ancestors https://yellow-wallet.dcpm-lab.loft70.net https://orange-wallet.dcpm-lab.loft70.net https://dcpm-lab.loft70.net",
 		);
 		expect(await csp("https://browser.dcpm-lab.loft70.net/sync-not/")).toBe("frame-ancestors https://dcpm-lab.loft70.net");
 	});

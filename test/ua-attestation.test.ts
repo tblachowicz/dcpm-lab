@@ -9,7 +9,7 @@ import { UA_ATTESTATION_TYP, type UaAttestationClaims } from "../src/shared/ua-a
 import { checkAttestation, type TrustedBrowser } from "../src/client/wallet/ua-attestation.ts";
 
 const BROWSER = "https://browser.dcpm-lab.loft70.net";
-const WALLET = "https://green-wallet.dcpm-lab.loft70.net";
+const WALLET = "https://yellow-wallet.dcpm-lab.loft70.net";
 const SHOP = "https://shop.dcpm-lab.loft70.net";
 const REQUEST_JWS = "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6Im4ifQ.c2ln";
 const NOW = 1_800_000_000;

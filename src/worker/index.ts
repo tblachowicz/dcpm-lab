@@ -30,10 +30,10 @@ const SHARED_PREFIXES = ["/assets/", "/@", "/node_modules/", "/src/"];
 function frameAncestors(site: Site, origin: string, pathname: string): string {
 	const lab = originFor("lab", origin);
 	if (site === "browser" && pathname.startsWith("/sync/")) {
-		return `${originFor("green-wallet", origin)} ${originFor("orange-wallet", origin)} ${lab}`;
+		return `${originFor("yellow-wallet", origin)} ${originFor("orange-wallet", origin)} ${lab}`;
 	}
 	if (site === "browser") return lab;
-	if (site === "shop" || site === "green-wallet" || site === "orange-wallet") return `${originFor("browser", origin)} ${lab}`;
+	if (site === "shop" || site === "yellow-wallet" || site === "orange-wallet") return `${originFor("browser", origin)} ${lab}`;
 	return "'none'";
 }
 
@@ -44,7 +44,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
 
 	if (url.pathname === "/__health") return Response.json({ site, origin: url.origin });
 	if (site === "shop" && url.pathname.startsWith("/api/")) return deps.shopApi(request);
-	if ((site === "green-wallet" || site === "orange-wallet") && url.pathname.startsWith("/api/")) return deps.walletApi(request);
+	if ((site === "yellow-wallet" || site === "orange-wallet") && url.pathname.startsWith("/api/")) return deps.walletApi(request);
 
 	const shared = SHARED_PREFIXES.some((p) => url.pathname.startsWith(p));
 	const assetUrl = new URL(shared ? url.pathname : `/sites/${site}${url.pathname}`, url);

@@ -2,7 +2,7 @@
 // decide which instruments each holds.
 import { BANK_ACCOUNT_VCT, PAYMENT_CARD_VCT, type CheckoutMode } from "./checkout.ts";
 
-export type WalletSite = "green-wallet" | "orange-wallet";
+export type WalletSite = "yellow-wallet" | "orange-wallet";
 
 export interface WalletInfo {
 	site: WalletSite;
@@ -12,7 +12,7 @@ export interface WalletInfo {
 }
 
 export const WALLETS: Record<WalletSite, WalletInfo> = {
-	"green-wallet": { site: "green-wallet", name: "Green Wallet", color: "#1e7f4f" },
+	"yellow-wallet": { site: "yellow-wallet", name: "Yellow Wallet", color: "#a67c00" },
 	"orange-wallet": { site: "orange-wallet", name: "Orange Wallet", color: "#d0621b" },
 };
 
@@ -78,42 +78,42 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 		id: "1",
 		title: "One wallet, one card",
 		shows: "The baseline flow, end to end.",
-		instruments: { "green-wallet": [MASTERCARD], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [MASTERCARD], "orange-wallet": [] },
 		checkout: "card",
 	},
 	"2": {
 		id: "2",
 		title: "One wallet, two cards",
 		shows: "Choosing between two cards in one wallet. Each selection gets a new instrumentHandle; the price stays the same whichever card is chosen.",
-		instruments: { "green-wallet": [MASTERCARD, VISA], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [MASTERCARD, VISA], "orange-wallet": [] },
 		checkout: "card",
 	},
 	"3": {
 		id: "3",
 		title: "Two wallets, one card each",
 		shows: "One sheet lists cards from two wallets, each labelled with its wallet. The request goes only to the chosen wallet, which shows its own approval screen.",
-		instruments: { "green-wallet": [MASTERCARD], "orange-wallet": [VISA] },
+		instruments: { "yellow-wallet": [MASTERCARD], "orange-wallet": [VISA] },
 		checkout: "card",
 	},
 	"4": {
 		id: "4",
 		title: "No cards",
 		shows: "No matching card. As the spec requires, the sheet still appears, showing no cards; the user can only cancel, which rejects show() with AbortError, exactly as for a user who has cards and cancels. The sheet explains why and how to add a card.",
-		instruments: { "green-wallet": [], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [], "orange-wallet": [] },
 		checkout: "card",
 	},
 	"5a": {
 		id: "5a",
 		title: "Card and bank account, one button",
 		shows: `One Buy now button. The credentialQuery holds a card query and a bank query, as in the spec's example, so the sheet lists both instruments and paymentmethodchange tells the shop which query the choice matched. ${CARD_AND_ACCOUNT_PRICE}`,
-		instruments: { "green-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
 		checkout: "one-button",
 	},
 	"5b": {
 		id: "5b",
 		title: "Card and bank account, two buttons",
 		shows: `Buy with card and Buy with account. Each button's credentialQuery holds only its own query, so the sheet lists only that instrument. ${CARD_AND_ACCOUNT_PRICE}`,
-		instruments: { "green-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
+		instruments: { "yellow-wallet": [MASTERCARD, CHECKING], "orange-wallet": [] },
 		checkout: "two-buttons",
 	},
 };

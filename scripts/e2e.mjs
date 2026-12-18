@@ -14,10 +14,10 @@ const only = (process.argv[4] ?? "1,2,3,4,1c,5a-card,5a-bank,5b-card,5b-bank,bro
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
-const MASTERCARD = { wallet: "green-wallet", id: "card-mc-4444", kind: "card", network: "mastercard", last4: "4444" };
-const VISA_GREEN = { wallet: "green-wallet", id: "card-visa-1111", kind: "card", network: "visa", last4: "1111" };
-const VISA_ORANGE = { ...VISA_GREEN, wallet: "orange-wallet" };
-const CHECKING = { wallet: "green-wallet", id: "bank-chk-6789", kind: "bank", bank: "Lab Bank", accountType: "checking", last4: "6789" };
+const MASTERCARD = { wallet: "yellow-wallet", id: "card-mc-4444", kind: "card", network: "mastercard", last4: "4444" };
+const VISA_YELLOW = { wallet: "yellow-wallet", id: "card-visa-1111", kind: "card", network: "visa", last4: "1111" };
+const VISA_ORANGE = { ...VISA_YELLOW, wallet: "orange-wallet" };
+const CHECKING = { wallet: "yellow-wallet", id: "bank-chk-6789", kind: "bank", bank: "Lab Bank", accountType: "checking", last4: "6789" };
 
 /** What the merchant learns about each kind at paymentmethodchange, and the claims it asks for. */
 const QUERY_ID = { card: "card", bank: "bank" };
@@ -35,7 +35,7 @@ const keptBack = (i) => (i.kind === "card" ? "art" : "account_type, art");
  */
 const CASES = {
 	1: { scenario: "1", listed: 1, taps: [MASTERCARD] },
-	2: { scenario: "2", listed: 2, taps: [MASTERCARD, VISA_GREEN] },
+	2: { scenario: "2", listed: 2, taps: [MASTERCARD, VISA_YELLOW] },
 	3: { scenario: "3", listed: 2, taps: [VISA_ORANGE] },
 	// No matching card: the empty sheet, where the user can only cancel.
 	4: { scenario: "4", listed: 0, taps: [] },
@@ -263,7 +263,7 @@ async function run(id, page) {
 	const expected = payingSteps(scenario.taps, scenario.auth === "browser");
 	if (steps.join() !== expected.join()) fail(`inspector shows ${steps.join(" -> ")}\n  expected ${expected.join(" -> ")}`);
 	const walletLane = await page.$eval('.inspector [data-lane="wallet"]', (el) => el.textContent);
-	const walletName = paying.wallet === "green-wallet" ? "Green Wallet" : "Orange Wallet";
+	const walletName = paying.wallet === "yellow-wallet" ? "Yellow Wallet" : "Orange Wallet";
 	if (walletLane !== walletName) fail(`inspector's wallet lane is "${walletLane}", expected ${walletName}`);
 	await page.click('.inspector .row[data-step="server.verified"]');
 	const verifiedDetails = await page.$eval(".inspector .details", (el) => el.textContent);
@@ -307,7 +307,7 @@ async function afterPay(id, scenario, page, phone, shop, fail, shot) {
 		await wallet.waitForSelector('[data-action="cancel"]', { timeout: 15_000 });
 		await settled(wallet);
 		await wallet.click('[data-action="cancel"]');
-		await waitForMessage("Payment cancelled in Green Wallet", 10_000);
+		await waitForMessage("Payment cancelled in Yellow Wallet", 10_000);
 		const walletAnswer = scenario.fault === "access-denied" ? "wallet.response" : "wallet.cancelled";
 		expected = ["authorize", "sign", "signed", "respond", "validated", "invoke", "wallet.verified", walletAnswer, "returned", "rejected"];
 	}

@@ -75,7 +75,7 @@ describe("provisioning endpoint", () => {
 	const provision = async (body: unknown, headers: Record<string, string> = {}) => {
 		const issuerKey = await exportPKCS8(issuer.privateKey);
 		return handleWalletApi(
-			new Request("https://green-wallet.dcpm-lab.loft70.net/api/provision", { method: "POST", headers, body: JSON.stringify(body) }),
+			new Request("https://yellow-wallet.dcpm-lab.loft70.net/api/provision", { method: "POST", headers, body: JSON.stringify(body) }),
 			{ issuerKey },
 		);
 	};

@@ -14,7 +14,7 @@ const ACCOUNT_TYPES: readonly AccountType[] = ["checking", "savings"];
 
 function walletOf(origin: string): WalletSite | null {
 	const site = siteForHost(new URL(origin).hostname);
-	if (site !== "green-wallet" && site !== "orange-wallet") return null;
+	if (site !== "yellow-wallet" && site !== "orange-wallet") return null;
 	return originFor(site, location.origin) === origin ? site : null;
 }
 

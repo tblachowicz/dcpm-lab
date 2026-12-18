@@ -31,8 +31,8 @@ Each party is a separate origin under `dcpm-lab.loft70.net`, so the browser enfo
 | `dcpm-lab.loft70.net` | Lab stage | The emulated phone, platform choice, scenario picker, explainer per scenario, inspector |
 | `shop.dcpm-lab.loft70.net` | Merchant | Mobile store page in the emulated browser's tab, using the spec's merchant code unchanged; signing and completion endpoints |
 | `browser.dcpm-lab.loft70.net` | Browser (user agent) stand-in | The phone's screen: system bars, browser toolbar, the tab, the payment sheet, DCPM state machine, instrument matching, `instrumentHandle`, signed-request checks, timeout |
-| `green-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
-| `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Green Wallet |
+| `yellow-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
+| `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Yellow Wallet |
 
 How they connect:
 
@@ -108,7 +108,7 @@ Branding is generic: card art is generated, showing the network name as text plu
 
 ## Scenarios
 
-| # | Green Wallet | Orange Wallet | What it shows |
+| # | Yellow Wallet | Orange Wallet | What it shows |
 |---|---|---|---|
 | 1 | Mastercard ...4444 | none | Baseline flow end to end |
 | 2 | Mastercard ...4444, Visa ...1111 | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
@@ -164,7 +164,7 @@ How it gets its data:
 ## Build plan
 
 1. Repo scaffolding, Worker with host routing, Custom Domains deployed with placeholder pages (proves the certificates). Done.
-2. Polyfill, sheet and state machine; Green Wallet; scenario 1 end to end. Done, with real request signing (ES256 with `x5c`) and an encrypted response (ECDH-ES JWE). `npm run e2e` checks it in Chrome.
+2. Polyfill, sheet and state machine; Yellow Wallet; scenario 1 end to end. Done, with real request signing (ES256 with `x5c`) and an encrypted response (ECDH-ES JWE). `npm run e2e` checks it in Chrome.
 3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them. Done; `npm run e2e` also asserts every verification check and the disclosed claims.
 4. Phone emulation: lab stage with the phone, Chrome-on-Android browser stand-in with the sheet as a bottom sheet beside the tab, wallet as a system prompt, mobile shop page, iOS placeholder.
 5. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync. Done; `npm run e2e` runs all four scenarios, checking the cards listed, a new `instrumentHandle` per selection, an unchanged total, which wallet receives the request, and (scenario 4) the empty sheet and `AbortError`.
