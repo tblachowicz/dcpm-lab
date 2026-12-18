@@ -23,18 +23,23 @@ export function cardArtSvg(bank: string, fundingType: FundingType, last4: string
 </svg>`;
 }
 
-/** A bank account: the bank's name, the account type and the last four digits. */
+/** Pale background for a bank's account tile, so an account does not look like a card. */
+const TINT: Record<string, string> = {
+	"Blue Bank": "#e8f0fc",
+	"Purple Bank": "#f1e9f8",
+};
+
+/** A bank account: a generic bank icon in the bank's colour on a pale tile, with its name, the account type and the last four digits. */
 export function bankArtSvg(bank: string, accountType: keyof typeof ACCOUNT_TYPE_NAMES, last4: string): string {
-	const id = `g-bank-${last4}`;
-	const [from, to] = PALETTE[bank] ?? FALLBACK;
+	const [colour] = PALETTE[bank] ?? FALLBACK;
+	const tint = TINT[bank] ?? "#eceef2";
 	const name = bank.replace(/[<>&"]/g, "");
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" role="img" aria-label="${name} ${ACCOUNT_TYPE_NAMES[accountType].toLowerCase()} account ending in ${last4}">
-<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs>
-<rect width="320" height="200" rx="16" fill="url(#${id})"/>
-<path d="M28 60 L52 46 L76 60 Z M32 64h40v4H32z M35 70h5v18h-5z M49 70h6v18h-6z M64 70h5v18h-5z M30 90h44v5H30z" fill="#fff" opacity="0.9"/>
-<text x="88" y="78" fill="#fff" font-family="system-ui, sans-serif" font-size="22" font-weight="700">${name}</text>
-<text x="28" y="150" fill="#fff" font-family="ui-monospace, Menlo, monospace" font-size="22" letter-spacing="2">•••• ${last4}</text>
-<text x="292" y="176" fill="#fff" font-family="system-ui, sans-serif" font-size="18" text-anchor="end">${ACCOUNT_TYPE_NAMES[accountType]}</text>
+<rect x="1.5" y="1.5" width="317" height="197" rx="16" fill="${tint}" stroke="${colour}" stroke-width="3"/>
+<g transform="translate(22 38) scale(5.5)" fill="${colour}"><path d="M12 2 2 8v1.5h20V8z"/><rect x="4" y="11" width="3" height="7"/><rect x="10.5" y="11" width="3" height="7"/><rect x="17" y="11" width="3" height="7"/><rect x="2" y="19.5" width="20" height="2.5"/></g>
+<text x="164" y="92" fill="${colour}" font-family="system-ui, sans-serif" font-size="22" font-weight="700">${name}</text>
+<text x="164" y="118" fill="${colour}" font-family="system-ui, sans-serif" font-size="18">${ACCOUNT_TYPE_NAMES[accountType]}</text>
+<text x="164" y="146" fill="${colour}" font-family="ui-monospace, Menlo, monospace" font-size="16" letter-spacing="1">•••• ${last4}</text>
 </svg>`;
 }
 
