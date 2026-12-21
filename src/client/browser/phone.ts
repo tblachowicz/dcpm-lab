@@ -28,17 +28,15 @@ function tabUrl(): URL {
 	return fallback;
 }
 
-if (platform === "ios") {
-	void import("./platforms/ios.ts").then((m) => m.renderPlaceholder(phone));
-} else {
-	void import("./platforms/android.ts").then(({ renderAndroid }) => {
-		const url = tabUrl();
-		const screen = renderAndroid(phone, { url, showBars });
-		startSheet({
-			platform,
-			root: screen.sheetLayer,
-			systemLayer: screen.systemLayer,
-			fromTab: (event) => event.source === screen.tab.contentWindow && event.origin === url.origin,
-		});
+// Each platform's module brings its own look, so only the one in use is loaded.
+const render = platform === "ios" ? import("./platforms/ios.ts").then((m) => m.renderIos) : import("./platforms/android.ts").then((m) => m.renderAndroid);
+void render.then((renderScreen) => {
+	const url = tabUrl();
+	const screen = renderScreen(phone, { url, showBars });
+	startSheet({
+		platform,
+		root: screen.sheetLayer,
+		systemLayer: screen.systemLayer,
+		fromTab: (event) => event.source === screen.tab.contentWindow && event.origin === url.origin,
 	});
-}
+});

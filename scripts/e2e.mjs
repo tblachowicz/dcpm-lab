@@ -11,6 +11,8 @@ import puppeteer from "puppeteer-core";
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
 const only = (process.argv[4] ?? "1,2,3a,3b-wallet,3b-bank,4,2c,5a-card,5a-bank,5b-card,5b-bank,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
+/** The emulated phone: `PLATFORM=ios npm run e2e` checks the iOS one. */
+const platform = process.env.PLATFORM === "ios" ? "ios" : "android";
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -155,6 +157,7 @@ async function run(id, page) {
 	const url = new URL(labUrl);
 	url.searchParams.set("scenario", scenario.scenario);
 	url.searchParams.set("fault", scenario.fault ?? "none");
+	url.searchParams.set("platform", platform);
 	await page.goto(url.href, { waitUntil: "networkidle0" });
 	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser.") && u.pathname === "/");
 	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
@@ -208,10 +211,17 @@ async function run(id, page) {
 	await settled(wallet);
 	await shot("wallet-approval");
 	await wallet.click('[data-action="confirm"]');
-	await wallet.waitForSelector(".fingerprint");
-	await settled(wallet);
-	await shot("wallet-fingerprint");
-	await wallet.click(".fingerprint");
+	if (platform === "ios") {
+		// Face ID starts by itself: there is nothing to tap.
+		await wallet.waitForSelector(".face-id");
+		if (await wallet.$(".fingerprint")) fail("iOS shows a fingerprint prompt");
+		await shot("wallet-face-id");
+	} else {
+		await wallet.waitForSelector(".fingerprint");
+		await settled(wallet);
+		await shot("wallet-fingerprint");
+		await wallet.click(".fingerprint");
+	}
 
 	await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 20_000 });
 	await new Promise((r) => setTimeout(r, 1500));

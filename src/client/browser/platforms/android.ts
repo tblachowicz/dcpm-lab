@@ -3,12 +3,7 @@
 // No product logos (DESIGN.md, "Phone emulation").
 import "@fontsource-variable/roboto";
 import "./android.css";
-
-export interface AndroidScreen {
-	tab: HTMLIFrameElement;
-	sheetLayer: HTMLElement;
-	systemLayer: HTMLElement;
-}
+import type { PhoneScreen } from "./screen.ts";
 
 const ICONS = {
 	signal: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M2 22 22 2v20z"/></svg>`,
@@ -23,7 +18,7 @@ function clock(): string {
 	return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function renderAndroid(root: HTMLElement, options: { url: URL; showBars: boolean }): AndroidScreen {
+export function renderAndroid(root: HTMLElement, options: { url: URL; showBars: boolean }): PhoneScreen {
 	root.className = `android-screen${options.showBars ? "" : " no-bars"}`;
 	root.innerHTML = `
 		<div class="status-bar" aria-hidden="true">

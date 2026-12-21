@@ -11,12 +11,11 @@ In scope:
 - The Payment Request flow for `digital-credential-payment`: sheet, instrument selection (`paymentmethodchange`), Pay (`paymentauthorize`), the wallet's approval screen, and the `PaymentResponse`.
 - The trust boundaries between merchant page, browser, wallet and merchant server, and what data crosses each one.
 - Real cryptography on the wire (signed request, key-bound presentation, encrypted response).
-- A mobile phone, emulated in a desktop browser: an Android phone running Chrome first (see "Phone emulation"). iOS with Safari is a planned second platform; the lab has a placeholder for it.
+- A mobile phone, emulated in a desktop browser: an Android phone running Chrome, or an iPhone running Safari (see "Phone emulation").
 
 Out of scope for now:
 
 - Desktop browsers (dropped on 2026-12-15 in favour of the phone emulation) and cross-device (phone wallet via QR) flows.
-- iOS and Safari, until the placeholder is filled in.
 - Real credential issuance (the demo issuer signs any lab card on request) and issuer trust beyond one pinned demo issuer key; card status and revocation.
 - Payment provider and card issuer authorization.
 - The `org-iso-mdoc` protocol; only `openid4vp-v1-signed` with `dc+sd-jwt` is used.
@@ -49,9 +48,10 @@ How they connect:
 
 ## Phone emulation
 
-- The stage shows a phone at a fixed CSS viewport (412 x 915, a common Android size), scaled down to fit the window. On a narrow screen, such as a real phone, the hardware frame and emulated system bars are dropped and the screen fills the window.
-- Android first: a generic Android phone with a punch-hole camera, a Material 3 look and a gesture navigation bar. The browser looks like Chrome on Android: toolbar with the site's host and connection icon, tab switcher and menu, but no product logos. The payment sheet is a bottom sheet. The wallet appears as a system bottom sheet in the wallet's own colours, followed by a fingerprint prompt (the simulated "Verify it's you" step).
-- Platforms are a parameter (`platform=android|ios`) passed from the stage to the browser stand-in and on to the wallet. iOS is a placeholder for now: the stage offers it, and the phone shows that Safari on iOS is planned.
+- The stage shows a phone at a fixed CSS viewport per platform (412 x 915 for Android, 402 x 874 for iOS), scaled down to fit the window. On a narrow screen, such as a real phone, the hardware frame and emulated system bars are dropped and the screen fills the window.
+- Android: a generic Android phone with a punch-hole camera, a Material 3 look and a gesture navigation bar. The browser looks like Chrome on Android: toolbar with the site's host and connection icon, tab switcher and menu, but no product logos. The payment sheet is a bottom sheet. The wallet appears as a system bottom sheet in the wallet's own colours, followed by a fingerprint prompt (the simulated "Verify it's you" step).
+- Platforms are a parameter (`platform=android|ios`) passed from the stage to the browser stand-in and on to the wallet. They share the sheet's and the wallet's logic and differ in looks and in the biometric.
+- iOS (added 2026-12-21): a generic iPhone with a Dynamic Island, a Safari-style toolbar with the address at the bottom, and sheets in the iOS style. After Confirm in the credential manager, Face ID starts by itself and takes the place of the button; Android asks for a touch on the fingerprint sensor. This is a mock: it says nothing about what real Safari supports.
 
 ## Hosting
 
@@ -154,7 +154,7 @@ Spec gap: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInst
 
 On the lab stage's panel, below the scenario. Changing a control sets up the wallets again and reloads the phone, as a scenario change does. Each party gets only the setting it acts on: the shop its fault (`?lab-fault=` on the shop's URL), the wallets how they report a cancel (in the set-up message). Definitions are in `src/shared/lab-controls.ts`.
 
-The wallet always verifies the user itself: its approval sheet, then its fingerprint prompt. A second mode, "Browser verifies at Pay" (the DCPM draft's user-agent authentication attestation), was built and removed on 2026-12-21 because it confused more than it explained; the FIDO Transaction Context (section 5.1.4) also forbids relying on an authentication made before the wallet got the request.
+The wallet always verifies the user itself: its approval sheet, then its fingerprint prompt (Android) or Face ID (iOS). A second mode, "Browser verifies at Pay" (the DCPM draft's user-agent authentication attestation), was built and removed on 2026-12-21 because it confused more than it explained; the FIDO Transaction Context (section 5.1.4) also forbids relying on an authentication made before the wallet got the request.
 
 What goes wrong (one at a time):
 
@@ -193,6 +193,6 @@ How it gets its data:
 
 ## Deferred
 
-- iOS and Safari, cross-device wallet flow, fallbacks 4b and 4c.
+- Cross-device wallet flow, fallbacks 4b and 4c.
 - `mso_mdoc` credentials (the spec's example format for the bank account).
 - A merchant "Pay another way" offer after a cancelled checkout. Not in the spec; built once on 2026-12-15 and removed so that scenario 4 shows only spec behaviour. May be reconsidered later.

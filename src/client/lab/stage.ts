@@ -1,7 +1,7 @@
 // The lab stage: the emulated phone's hardware around the browser stand-in,
 // with the platform and scenario choice. On a narrow screen (a real phone) the
 // hardware and emulated system bars are dropped and the screen fills the window.
-import { PHONE_VIEWPORT, PLATFORMS, platformFrom, type Platform } from "../../shared/platforms.ts";
+import { PLATFORMS, platformFrom, type Platform } from "../../shared/platforms.ts";
 import type { SetCards, SyncReply } from "../../shared/protocol.ts";
 import { FAULTS, faultFrom, SHOP_CHECKOUT_PARAM, SHOP_FAULT_PARAM, type Fault } from "../../shared/lab-controls.ts";
 import { originFor, type Site } from "../../shared/sites.ts";
@@ -52,6 +52,7 @@ function load(): void {
 	inspector.clear();
 	screen.src = url.href;
 	device.dataset.platform = platform;
+	fit();
 	for (const button of choices.querySelectorAll<HTMLButtonElement>("button")) {
 		button.setAttribute("aria-checked", String(button.value === platform));
 	}
@@ -170,7 +171,7 @@ for (const info of Object.values(PLATFORMS)) {
 	button.role = "radio";
 	button.value = info.id;
 	button.dataset.platform = info.id;
-	button.innerHTML = `<span>${info.os}</span><span class="muted">${info.browser}${info.available ? "" : " · planned"}</span>`;
+	button.innerHTML = `<span>${info.os}</span><span class="muted">${info.browser}</span>`;
 	button.addEventListener("click", () => choose(info.id));
 	choices.append(button);
 }
@@ -181,16 +182,17 @@ function fit(): void {
 		wrap.style.removeProperty("--scale");
 		return;
 	}
-	const width = PHONE_VIEWPORT.width + 2 * BEZEL;
-	const height = PHONE_VIEWPORT.height + 2 * BEZEL;
+	const viewport = PLATFORMS[platform].viewport;
+	wrap.style.setProperty("--screen-w", `${viewport.width}px`);
+	wrap.style.setProperty("--screen-h", `${viewport.height}px`);
+	const width = viewport.width + 2 * BEZEL;
+	const height = viewport.height + 2 * BEZEL;
 	// Room left beside the panel (300px), the inspector (440px, or below the phone on a smaller window) and the gaps.
 	const beside = innerWidth >= 1150 ? 300 + 440 + 2 * 32 + 48 : 300 + 40 + 48;
 	const scale = Math.min(1, (innerHeight - 32) / height, (innerWidth - beside) / width);
 	wrap.style.setProperty("--scale", String(Math.max(0.5, scale)));
 }
 
-wrap.style.setProperty("--screen-w", `${PHONE_VIEWPORT.width}px`);
-wrap.style.setProperty("--screen-h", `${PHONE_VIEWPORT.height}px`);
 wrap.style.setProperty("--bezel", `${BEZEL}px`);
 addEventListener("resize", fit);
 narrow.addEventListener("change", () => {

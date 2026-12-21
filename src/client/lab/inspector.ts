@@ -221,10 +221,10 @@ const STEPS: Record<StepId, Step> = {
 	},
 	"wallet.approved": {
 		from: "wallet",
-		label: () => "User approves, fingerprint",
+		label: (d) => `User approves, ${d.biometric}`,
 		explain:
 			"The wallet showed the merchant, the amount and the card, and the user confirmed. Its ceremony is the authoritative consent moment for what is released.",
-		wallet: (d) => [`Instrument: ${d.instrument}`, "User verified by: the wallet's fingerprint prompt"],
+		wallet: (d) => [`Instrument: ${d.instrument}`, `User verified by: ${d.biometric}, asked by the wallet`],
 	},
 	"wallet.presented": {
 		from: "wallet",

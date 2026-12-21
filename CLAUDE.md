@@ -12,4 +12,4 @@ The design and its decisions are in [DESIGN.md](DESIGN.md). Read the part you ch
 
 - `npm run typecheck` - types.
 - `npm test` - unit tests.
-- `npm run dev`, then `npm run e2e` - end-to-end in the local Chrome. For production: `npm run e2e -- https://dcpm-lab.loft70.net/`.
+- `npm run dev`, then `npm run e2e` - end-to-end in the local Chrome (`PLATFORM=ios npm run e2e` for the emulated iPhone). For production: `npm run e2e -- https://dcpm-lab.loft70.net/`.

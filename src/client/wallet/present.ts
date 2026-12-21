@@ -1,7 +1,8 @@
 // The wallet's ceremony: invoked by the browser for one chosen instrument (card or bank account), it checks
 // the merchant's signed request, shows the payment, authenticates the user,
 // and returns a response encrypted to the merchant. Drawn as the phone's
-// system prompt (Android: a bottom sheet, then a fingerprint prompt).
+// system prompt: a bottom sheet, then on Android a fingerprint prompt the user
+// touches, and on iOS Face ID, which starts by itself on Confirm.
 import { CompactEncrypt, importJWK } from "jose";
 import { instrumentArtSvg } from "../../shared/card-art.ts";
 import type { Amount } from "../../shared/checkout.ts";
@@ -21,7 +22,7 @@ import { RequestRejected, verifyRequest, type VerifiedRequest } from "./verify-r
 const wallet = thisWallet();
 const browserOrigin = originFor("browser", location.origin);
 document.documentElement.style.setProperty("--brand", wallet.color);
-// The phone's platform decides the look of the system prompt. Only Android exists so far.
+// The phone's platform decides the look of the system prompt and the biometric.
 const platform = platformFrom(new URLSearchParams(location.search).get("platform"));
 document.documentElement.dataset.platform = platform;
 
@@ -60,7 +61,8 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 	// Normally provisioned when the scenario is set up; fetched here if missing.
 	const heldPromise = credentialFor(instrument);
 	heldPromise.catch(() => {});
-	const approved = (await showConsent(verified, instrument)) && (await showFingerprint(verified));
+	const consent = consentSheet(verified, instrument);
+	const approved = (await choice(consent)) && (platform === "ios" ? await scanFace(consent) : await showFingerprint(verified));
 	if (!approved) {
 		// OpenID4VP lets a wallet report the user declining as an access_denied
 		// error response; by default this wallet cancels the ceremony instead.
@@ -72,7 +74,7 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		trace("wallet.cancelled");
 		return reply({ type: "result", outcome: "cancelled" });
 	}
-	trace("wallet.approved", { instrument: instrumentName(instrument) });
+	trace("wallet.approved", { instrument: instrumentName(instrument), biometric: platform === "ios" ? "Face ID" : "fingerprint" });
 	let response: string;
 	try {
 		response = await buildResponse(verified, await heldPromise, present.origin);
@@ -140,14 +142,34 @@ function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
 	});
 }
 
-/** The approval sheet; the fingerprint prompt follows. */
-function showConsent(request: VerifiedRequest, instrument: Instrument): Promise<boolean> {
-	const el = sheet(`
+/** The approval sheet; the biometric follows. */
+function consentSheet(request: VerifiedRequest, instrument: Instrument): HTMLElement {
+	return sheet(`
 		<p class="lead">Pay <strong>${escapeHtml(request.payeeName)}</strong></p>
 		<p class="amount">${escapeHtml(money(request.amount))}</p>
 		<div class="card">${instrumentArtSvg(artOf(instrument))}<span>${escapeHtml(instrumentName(instrument))}</span></div>
 		<footer><button class="primary" data-action="confirm">Confirm</button></footer>`);
-	return choice(el);
+}
+
+const FACE_ID_ICON = `<svg viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+	<path d="M4 15V10a6 6 0 0 1 6-6h5M33 4h5a6 6 0 0 1 6 6v5M44 33v5a6 6 0 0 1-6 6h-5M15 44h-5a6 6 0 0 1-6-6v-5"/>
+	<path d="M15 17v4M33 17v4M25 17v10h-3M16 32c4.500 4 11.500 4 16 0"/></g></svg>`;
+
+/** Stands in for Face ID: it starts by itself, with nothing to tap, and takes the place of Confirm. */
+function scanFace(el: HTMLElement): Promise<boolean> {
+	const footer = el.querySelector("footer")!;
+	footer.className = "face-id";
+	footer.setAttribute("role", "status");
+	footer.innerHTML = `${FACE_ID_ICON}<span>Face ID</span>`;
+	el.querySelector<HTMLButtonElement>(".close")!.disabled = true;
+	el.focus();
+	return new Promise((resolve) => {
+		setTimeout(() => {
+			footer.classList.add("ok");
+			footer.innerHTML = `${CHECK_ICON}<span>Done</span>`;
+			setTimeout(() => resolve(true), 600);
+		}, 1200);
+	});
 }
 
 /** Stands in for the platform's biometric prompt. Tapping the icon is touching the sensor. */

@@ -1,7 +1,7 @@
 :root { color-scheme: light; font: 14px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; color: #1d1d1f; --brand: #555; }
 html, body { margin: 0; }
 
-/* Ceremony: the phone's system prompt. Android (Material 3) is the only platform so far. */
+/* Ceremony: the phone's system prompt. Material 3 by default; iOS overrides follow it. */
 .present, .present body { height: 100%; background: transparent; overflow: hidden; }
 .present { font-family: "Roboto Variable", Roboto, system-ui, sans-serif; color: #1f1f1f; }
 .backdrop { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; background: rgb(0 0 0 / 0.32); }
@@ -37,6 +37,21 @@ button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .fingerprint.ok { background: #c4eed0; color: #146c2e; }
 .auth { min-height: 20px; margin: 12px 0 8px; color: #444746; }
 .auth.ok { color: #146c2e; font-weight: 500; }
+
+/* iOS: a rounder sheet with a full-width button above the home indicator, and Face ID. */
+:root[data-platform="ios"].present { font-family: -apple-system, system-ui, "Segoe UI", sans-serif; }
+[data-platform="ios"] .dialog { max-height: 96%; padding-bottom: 36px; background: #f2f2f7; border-radius: 38px 38px 0 0; animation-duration: 320ms; }
+[data-platform="ios"] .dialog header { font-weight: 600; }
+[data-platform="ios"] .close { background: #e3e3e8; color: #6c6c70; }
+[data-platform="ios"] .amount { font-weight: 700; }
+[data-platform="ios"] .card { background: #fff; border-radius: 22px; }
+[data-platform="ios"] .dialog footer button { flex: 1; height: 50px; border-radius: 25px; font-size: 17px; font-weight: 600; }
+.face-id { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 16px; color: #007aff; font-size: 15px; }
+[data-platform="ios"] .dialog footer.face-id { flex-direction: column; justify-content: center; margin-top: 16px; }
+.face-id svg { width: 48px; height: 48px; animation: face-scan 0.6s ease-in-out infinite alternate; }
+.face-id span { color: #1d1d1f; }
+.face-id.ok svg { animation: none; color: #248a3d; }
+@keyframes face-scan { to { transform: scale(0.9); opacity: 0.6; } }
 
 /* Wallet home page. */
 .home { max-width: 560px; margin: 3rem auto; padding: 0 1rem; }

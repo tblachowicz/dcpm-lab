@@ -8,7 +8,7 @@ Everything is a demo: fictional banks, wallets and merchant, a demo issuer, no r
 
 ## What you can try
 
-The lab page shows an emulated Android phone with a Chrome-style browser, a scenario picker, lab controls and an inspector that draws each step between the parties.
+The lab page shows an emulated phone (Android with a Chrome-style browser, or an iPhone with a Safari-style one), a scenario picker, lab controls and an inspector that draws each step between the parties.
 
 | Scenario | What it shows |
 |---|---|
