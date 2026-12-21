@@ -14,7 +14,8 @@ The lab page shows an emulated Android phone with a Chrome-style browser, a scen
 |---|---|
 | 1 | One wallet, one card |
 | 2 | One wallet, two cards |
-| 3 | Two wallets, one card each |
+| 3a | Two wallets, one card each |
+| 3b | A wallet and a bank app, one card each |
 | 4 | No matching card |
 | 5a | Card and bank account, one button |
 | 5b | Card and bank account, two buttons |
@@ -33,6 +34,7 @@ One Cloudflare Worker serves every party. Each party is a separate origin, so th
 | `yellow-wallet.dcpm-lab.loft70.net` | Wallet |
 | `orange-wallet.dcpm-lab.loft70.net` | Wallet |
 | `blue-bank.dcpm-lab.loft70.net` | Blue Bank app: the credential manager of the bank account |
+| `purple-bank.dcpm-lab.loft70.net` | Purple Bank app: the credential manager of the Purple Bank card in scenario 3b |
 
 ```mermaid
 flowchart LR

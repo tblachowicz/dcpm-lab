@@ -10,13 +10,14 @@ import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
-const only = (process.argv[4] ?? "1,2,3,4,2c,5a-card,5a-bank,5b-card,5b-bank,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
+const only = (process.argv[4] ?? "1,2,3a,3b-wallet,3b-bank,4,2c,5a-card,5a-bank,5b-card,5b-bank,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
 const BLUE_DEBIT = { wallet: "yellow-wallet", id: "card-blue-debit-4444", cardId: "urn:uuid:0b7e4d12-95a3-4f68-8c21-6a4d9e1f3b57", kind: "card", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
 const PURPLE_YELLOW = { wallet: "yellow-wallet", id: "card-purple-credit-1111", cardId: "urn:uuid:e2a96c48-3d1b-4c70-b5f9-18d7a0c4629e", kind: "card", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
 const PURPLE_ORANGE = { ...PURPLE_YELLOW, wallet: "orange-wallet" };
+const PURPLE_BANK = { ...PURPLE_YELLOW, wallet: "purple-bank" };
 const CHECKING = { wallet: "blue-bank", id: "bank-chk-6789", kind: "bank", bank: "Blue Bank", accountType: "checking", last4: "6789" };
 
 /** What the merchant learns about each kind at paymentmethodchange, and the claims it asks for. */
@@ -37,7 +38,9 @@ const keptBack = (i) => (i.kind === "card" ? "credential_id" : "account_type, ar
 const CASES = {
 	1: { scenario: "1", listed: 1, taps: [BLUE_DEBIT] },
 	2: { scenario: "2", listed: 2, taps: [BLUE_DEBIT, PURPLE_YELLOW] },
-	3: { scenario: "3", listed: 2, taps: [PURPLE_ORANGE] },
+	"3a": { scenario: "3a", listed: 2, taps: [PURPLE_ORANGE] },
+	"3b-wallet": { scenario: "3b", listed: 2, taps: [BLUE_DEBIT] },
+	"3b-bank": { scenario: "3b", listed: 2, taps: [PURPLE_BANK] },
 	// No matching card: the empty sheet, where the user can only cancel.
 	4: { scenario: "4", listed: 0, taps: [] },
 	// Cards, but the user cancels without choosing: the merchant must see exactly what it sees in case 4.
@@ -128,7 +131,7 @@ async function merchantConsole(shop) {
 async function home(page) {
 	const fail = (message) => problems.push(`case home: ${message}`);
 	const url = new URL(labUrl);
-	url.searchParams.set("scenario", "3");
+	url.searchParams.set("scenario", "3a");
 	await page.goto(url.href, { waitUntil: "networkidle0" });
 	await page.waitForSelector(".panel .home");
 	const title = await page.$eval(".panel .home", (el) => el.textContent);
@@ -136,7 +139,7 @@ async function home(page) {
 	await page.evaluate(() => (window.stale = true));
 	await Promise.all([page.waitForNavigation({ waitUntil: "networkidle0" }), page.click(".panel .home")]);
 	if (await page.evaluate(() => window.stale)) fail("the page did not reload");
-	if (new URL(page.url()).searchParams.get("scenario") !== "3") fail(`reloaded as ${page.url()}`);
+	if (new URL(page.url()).searchParams.get("scenario") !== "3a") fail(`reloaded as ${page.url()}`);
 	console.log(`Case home: ${title} reloads ${new URL(page.url()).search}`);
 }
 
@@ -248,7 +251,7 @@ async function run(id, page) {
 	const expected = payingSteps(scenario.taps);
 	if (steps.join() !== expected.join()) fail(`inspector shows ${steps.join(" -> ")}\n  expected ${expected.join(" -> ")}`);
 	const walletLane = await page.$eval('.inspector [data-lane="wallet"]', (el) => el.textContent);
-	const walletName = { "yellow-wallet": "Yellow Wallet", "orange-wallet": "Orange Wallet", "blue-bank": "Blue Bank" }[paying.wallet];
+	const walletName = { "yellow-wallet": "Yellow Wallet", "orange-wallet": "Orange Wallet", "blue-bank": "Blue Bank", "purple-bank": "Purple Bank" }[paying.wallet];
 	if (walletLane !== walletName) fail(`inspector's wallet lane is "${walletLane}", expected ${walletName}`);
 	await page.click('.inspector .row[data-step="server.verified"]');
 	const verifiedDetails = await page.$eval(".inspector .details", (el) => el.textContent);

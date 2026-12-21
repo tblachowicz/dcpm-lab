@@ -18,6 +18,7 @@ export default defineConfig({
 			"yellow-wallet.dcpm-lab.loft70.net",
 			"orange-wallet.dcpm-lab.loft70.net",
 			"blue-bank.dcpm-lab.loft70.net",
+			"purple-bank.dcpm-lab.loft70.net",
 		],
 		workersDev: false,
 		previewUrls: false,

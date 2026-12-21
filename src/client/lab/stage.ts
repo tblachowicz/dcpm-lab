@@ -139,7 +139,8 @@ async function applyScenario(): Promise<void> {
 	}
 }
 
-for (const s of Object.values(SCENARIOS)) {
+// Sorted: an object lists its number-like keys ("4") before the others ("3a").
+for (const s of Object.values(SCENARIOS).sort((a, b) => a.id.localeCompare(b.id))) {
 	const button = document.createElement("button");
 	button.type = "button";
 	button.role = "radio";

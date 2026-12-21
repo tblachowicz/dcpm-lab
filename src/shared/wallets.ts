@@ -3,7 +3,7 @@
 import { BANK_ACCOUNT_VCT, PAYMENT_CARD_VCT, type CheckoutMode } from "./checkout.ts";
 
 /** A credential manager: a wallet, or a bank's own app. */
-export type WalletSite = "yellow-wallet" | "orange-wallet" | "blue-bank";
+export type WalletSite = "yellow-wallet" | "orange-wallet" | "blue-bank" | "purple-bank";
 
 export interface WalletInfo {
 	site: WalletSite;
@@ -16,6 +16,7 @@ export const WALLETS: Record<WalletSite, WalletInfo> = {
 	"yellow-wallet": { site: "yellow-wallet", name: "Yellow Wallet", color: "#a67c00" },
 	"orange-wallet": { site: "orange-wallet", name: "Orange Wallet", color: "#d0621b" },
 	"blue-bank": { site: "blue-bank", name: "Blue Bank", color: "#0a5ed9" },
+	"purple-bank": { site: "purple-bank", name: "Purple Bank", color: "#7333bf" },
 };
 
 export type FundingType = "debit" | "credit";
@@ -67,7 +68,7 @@ const CHECKING: BankAccount = { kind: "bank", id: "bank-chk-6789", bank: "Blue B
 /** Every instrument in the lab. The demo issuer issues credentials for these only. */
 export const INSTRUMENTS: readonly Instrument[] = [BLUE_DEBIT, PURPLE_CREDIT, CHECKING];
 
-export type ScenarioId = "1" | "2" | "3" | "4" | "5a" | "5b";
+export type ScenarioId = "1" | "2" | "3a" | "3b" | "4" | "5a" | "5b";
 
 export interface Scenario {
 	id: ScenarioId;
@@ -86,42 +87,49 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 		id: "1",
 		title: "One wallet, one card",
 		shows: "The baseline flow, end to end.",
-		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [], "blue-bank": [] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [], "blue-bank": [], "purple-bank": [] },
 		checkout: "card",
 	},
 	"2": {
 		id: "2",
 		title: "One wallet, two cards",
 		shows: "Choosing between two cards in one wallet. Each selection gets a new instrumentHandle; the price stays the same whichever card is chosen.",
-		instruments: { "yellow-wallet": [BLUE_DEBIT, PURPLE_CREDIT], "orange-wallet": [], "blue-bank": [] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT, PURPLE_CREDIT], "orange-wallet": [], "blue-bank": [], "purple-bank": [] },
 		checkout: "card",
 	},
-	"3": {
-		id: "3",
+	"3a": {
+		id: "3a",
 		title: "Two wallets, one card each",
 		shows: "One sheet lists cards from two wallets, each labelled with its wallet. The request goes only to the chosen wallet, which shows its own approval screen.",
-		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [PURPLE_CREDIT], "blue-bank": [] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [PURPLE_CREDIT], "blue-bank": [], "purple-bank": [] },
+		checkout: "card",
+	},
+	"3b": {
+		id: "3b",
+		title: "A wallet and a bank app, one card each",
+		shows: "The Blue Bank card is in Yellow Wallet; the Purple Bank card is held by the Purple Bank app. One sheet lists both, and the request opens whichever of the two holds the chosen card.",
+		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [], "blue-bank": [], "purple-bank": [PURPLE_CREDIT] },
 		checkout: "card",
 	},
 	"4": {
 		id: "4",
 		title: "No cards",
 		shows: "No matching card. As the spec requires, the sheet still appears, showing no cards; the user can only cancel, which rejects show() with AbortError, as for a user who has several cards and cancels without choosing one. (With a single card the browser selects it itself, so the merchant does learn there is one.) The sheet explains why and how to add a card.",
-		instruments: { "yellow-wallet": [], "orange-wallet": [], "blue-bank": [] },
+		instruments: { "yellow-wallet": [], "orange-wallet": [], "blue-bank": [], "purple-bank": [] },
 		checkout: "card",
 	},
 	"5a": {
 		id: "5a",
 		title: "Card and bank account, one button",
 		shows: `One Buy now button. The credentialQuery holds a card query and a bank query, as in the spec's example, so the sheet lists both instruments (the card from Yellow Wallet, the account from the Blue Bank app) and paymentmethodchange tells the shop which query the choice matched. ${CARD_AND_ACCOUNT_PRICE}`,
-		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [], "blue-bank": [CHECKING] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [], "blue-bank": [CHECKING], "purple-bank": [] },
 		checkout: "one-button",
 	},
 	"5b": {
 		id: "5b",
 		title: "Card and bank account, two buttons",
 		shows: `Buy with card and Buy with account. Each button's credentialQuery holds only its own query, so the sheet lists only that instrument. ${CARD_AND_ACCOUNT_PRICE}`,
-		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [], "blue-bank": [CHECKING] },
+		instruments: { "yellow-wallet": [BLUE_DEBIT], "orange-wallet": [], "blue-bank": [CHECKING], "purple-bank": [] },
 		checkout: "two-buttons",
 	},
 };

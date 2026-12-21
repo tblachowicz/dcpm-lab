@@ -36,6 +36,7 @@ Each party is a separate origin under `dcpm-lab.loft70.net`, so the browser enfo
 | `yellow-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
 | `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Yellow Wallet |
 | `blue-bank.dcpm-lab.loft70.net` | Credential manager | The Blue Bank app: holds the bank account (scenario 5), with the same screens as a wallet |
+| `purple-bank.dcpm-lab.loft70.net` | Credential manager | The Purple Bank app: holds the Purple Bank card (scenario 3b) |
 
 How they connect:
 
@@ -129,14 +130,15 @@ Accepted for this proof of concept (2026-12-21), to come back to before it is ta
 
 ## Scenarios
 
-| # | Yellow Wallet | Orange Wallet | Blue Bank | What it shows |
-|---|---|---|---|---|
-| 1 | Blue Bank Debit Card ...4444 | none | none | Baseline flow end to end |
-| 2 | Blue Bank Debit Card ...4444, Purple Bank Credit Card ...1111 | none | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
-| 3 | Blue Bank Debit Card ...4444 | Purple Bank Credit Card ...1111 | none | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
-| 4 | none | none | none | No matching card, fallback 4a (exactly as the spec defines it) |
-| 5a | Blue Bank Debit Card ...4444 | none | Blue Bank checking ...6789 | Card and bank account, one Buy now button: one `credentialQuery` with a `card` and a `bank` query; the sheet lists both, and `paymentmethodchange` tells the shop which query matched. Cards are $2.00 cheaper |
-| 5b | Blue Bank Debit Card ...4444 | none | Blue Bank checking ...6789 | Card and bank account, two buttons (Buy with card, Buy with account): each button's `credentialQuery` holds only its own query, so the sheet lists only that instrument. Cards are $2.00 cheaper |
+| # | Yellow Wallet | Orange Wallet | Blue Bank | Purple Bank | What it shows |
+|---|---|---|---|---|---|
+| 1 | Blue Bank Debit Card ...4444 | none | none | none | Baseline flow end to end |
+| 2 | Blue Bank Debit Card ...4444, Purple Bank Credit Card ...1111 | none | none | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
+| 3a | Blue Bank Debit Card ...4444 | Purple Bank Credit Card ...1111 | none | none | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
+| 3b | Blue Bank Debit Card ...4444 | none | none | Purple Bank Credit Card ...1111 | A wallet and a bank app: the request opens whichever holds the chosen card |
+| 4 | none | none | none | none | No matching card, fallback 4a (exactly as the spec defines it) |
+| 5a | Blue Bank Debit Card ...4444 | none | Blue Bank checking ...6789 | none | Card and bank account, one Buy now button: one `credentialQuery` with a `card` and a `bank` query; the sheet lists both, and `paymentmethodchange` tells the shop which query matched. Cards are $2.00 cheaper |
+| 5b | Blue Bank Debit Card ...4444 | none | Blue Bank checking ...6789 | none | Card and bank account, two buttons (Buy with card, Buy with account): each button's `credentialQuery` holds only its own query, so the sheet lists only that instrument. Cards are $2.00 cheaper |
 
 Fallback 4a follows the spec's "No matching instrument behavior" literally, and adds nothing to it. DCPM is the only method in the `PaymentRequest`, so the method still appears and its sheet is still presented, showing no available instruments. The user can only cancel: the sheet has no Pay button, and Cancel rejects `show()` with an `AbortError`, exactly as for a user who had several matching instruments and cancelled without choosing (with a single one the merchant has already had `paymentmethodchange`). The sheet uses the opportunity the spec's note describes, explaining why no instrument is available (the merchant accepts payment cards the user doesn't hold yet) and how to add one to a wallet; the spec gives no wording, so the text follows the note. How cards are added is out of scope, so the sheet offers no way to do it. The shop shows "Checkout cancelled." as for any cancellation.
 
@@ -183,7 +185,7 @@ How it gets its data:
 2. Polyfill, sheet and state machine; Yellow Wallet; scenario 1 end to end. Done, with real request signing (ES256 with `x5c`) and an encrypted response (ECDH-ES JWE). `npm run e2e` checks it in Chrome.
 3. Replace the wallet's placeholder presentation with an SD-JWT VC and key binding JWT, and have the shop server verify them. Done; `npm run e2e` also asserts every verification check and the disclosed claims.
 4. Phone emulation: lab stage with the phone, Chrome-on-Android browser stand-in with the sheet as a bottom sheet beside the tab, wallet as a system prompt, mobile shop page, iOS placeholder.
-5. Scenarios 2 and 3, Orange Wallet, scenario picker and pre-sync. Done; `npm run e2e` runs all four scenarios, checking the cards listed, a new `instrumentHandle` per selection, an unchanged total, which wallet receives the request, and (scenario 4) the empty sheet and `AbortError`.
+5. Scenarios 2 and 3 (now 3a), Orange Wallet, scenario picker and pre-sync. Done; `npm run e2e` runs all four scenarios, checking the cards listed, a new `instrumentHandle` per selection, an unchanged total, which wallet receives the request, and (scenario 4) the empty sheet and `AbortError`.
 6. Scenario 4 with fallback 4a. Done, as the spec defines it; `npm run e2e` checks the empty sheet (no instruments, no Pay), the `AbortError`, and that the merchant console shows exactly the same events as for a user who has two cards and cancels (case `2c`).
 7. Inspector. Done; `npm run e2e` checks the exact sequence of steps for every case, the wallet lane's name, the server's decoded presentation and the claim kept back, and that the inspector ignores steps a page reports for another party.
 8. Lab controls (authentication mode, error toggles). Done; `npm run e2e` runs one case per control, checking what the user sees, how `show()` settles and the inspector's steps.
