@@ -163,6 +163,9 @@ async function run(id, page) {
 	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
 	const buyButton = scenario.button ? `#buttons button[data-offer="${scenario.button}"]` : "#buttons button";
 	await shop.waitForSelector(buyButton);
+	// The platform's own stylesheet is applied: without it the tab does not fill the screen.
+	const layout = await phone.$eval("#phone", (el) => ({ display: getComputedStyle(el).display, tab: el.querySelector(".tab").clientHeight / el.clientHeight, toolbarAt: el.querySelector(".toolbar").offsetTop / el.clientHeight }));
+	if (layout.display !== "flex" || layout.tab < 0.7 || (platform === "ios" ? layout.toolbarAt < 0.8 : layout.toolbarAt > 0.1)) fail(`phone layout is broken: ${JSON.stringify(layout)}`);
 	await shot("shop");
 	await shop.click(buyButton);
 

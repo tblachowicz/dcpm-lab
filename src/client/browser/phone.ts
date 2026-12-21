@@ -29,8 +29,14 @@ function tabUrl(): URL {
 }
 
 // Each platform's module brings its own look, so only the one in use is loaded.
-const render = platform === "ios" ? import("./platforms/ios.ts").then((m) => m.renderIos) : import("./platforms/android.ts").then((m) => m.renderAndroid);
-void render.then((renderScreen) => {
+// Keep the imports in separate functions: written as one conditional
+// expression, the production build preloads the first one's CSS for both.
+const RENDERERS = {
+	android: async () => (await import("./platforms/android.ts")).renderAndroid,
+	ios: async () => (await import("./platforms/ios.ts")).renderIos,
+};
+
+void RENDERERS[platform]().then((renderScreen) => {
 	const url = tabUrl();
 	const screen = renderScreen(phone, { url, showBars });
 	startSheet({
