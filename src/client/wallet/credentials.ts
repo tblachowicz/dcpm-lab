@@ -7,8 +7,8 @@ import type { Instrument } from "../../shared/wallets.ts";
 
 const DB_NAME = "dcpm-lab-wallet";
 const STORE = "device";
-// v2: cards are EMVCo DPC credentials. A state saved under an older key is never read again.
-const RECORD = "state-v2";
+// v3: cards are EMVCo DPC credentials with a card_id. A state saved under an older key is never read again.
+const RECORD = "state-v3";
 
 interface DeviceState {
 	keyPair: CryptoKeyPair;

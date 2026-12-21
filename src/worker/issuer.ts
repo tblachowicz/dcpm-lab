@@ -81,7 +81,7 @@ export function cardMetadata(card: Card) {
  * claims (schema 1.8, section A.2.3); a bank account the lab's own.
  */
 function claimsOf(instrument: Instrument): Record<string, string> {
-	if (instrument.kind === "card") return { credential_id: instrument.credentialId, network: NETWORK };
+	if (instrument.kind === "card") return { credential_id: instrument.credentialId, card_id: instrument.cardId, network: NETWORK };
 	return { bank: instrument.bank, account_type: instrument.accountType, last4: instrument.last4, art: artUri(instrument) };
 }
 

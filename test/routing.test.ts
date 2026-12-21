@@ -10,6 +10,7 @@ describe("siteForHost", () => {
 		["browser.dcpm-lab.loft70.net", "browser"],
 		["yellow-wallet.dcpm-lab.loft70.net", "yellow-wallet"],
 		["orange-wallet.dcpm-lab.loft70.net", "orange-wallet"],
+		["blue-bank.dcpm-lab.loft70.net", "blue-bank"],
 		["SHOP.dcpm-lab.localhost", "shop"],
 		["dcpm-lab.localhost", "lab"],
 	])("maps %s to %s", (host, site) => {
@@ -96,7 +97,7 @@ describe("worker", () => {
 	it("lets wallets embed the browser's record sync page, and nothing else of the browser", async () => {
 		const csp = async (url: string) => (await handle(new Request(url), fakeDeps())).headers.get("content-security-policy");
 		expect(await csp("https://browser.dcpm-lab.loft70.net/sync/")).toBe(
-			"frame-ancestors https://yellow-wallet.dcpm-lab.loft70.net https://orange-wallet.dcpm-lab.loft70.net https://dcpm-lab.loft70.net",
+			"frame-ancestors https://yellow-wallet.dcpm-lab.loft70.net https://orange-wallet.dcpm-lab.loft70.net https://blue-bank.dcpm-lab.loft70.net https://dcpm-lab.loft70.net",
 		);
 		expect(await csp("https://browser.dcpm-lab.loft70.net/sync-not/")).toBe("frame-ancestors https://dcpm-lab.loft70.net");
 	});

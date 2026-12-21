@@ -4,7 +4,7 @@
 import { base64url } from "jose";
 import type { Amount } from "../../shared/checkout.ts";
 import type { DigitalCredentialSignedRequest, SerializedError } from "../../shared/protocol.ts";
-import { TRANSACTION_DATA_TYPE } from "../../shared/transaction-data.ts";
+import { DCPM_TRANSACTION_DATA_TYPE } from "../../shared/transaction-data.ts";
 
 export const SUPPORTED_PROTOCOLS = ["openid4vp-v1-signed", "openid4vp-v1-multisigned", "org-iso-mdoc"];
 
@@ -69,7 +69,7 @@ export function validateSignedRequest(
 			return typeError("A transaction_data entry cannot be decoded.");
 		}
 		if (!isObject(entry)) return typeError("A transaction_data entry is malformed.");
-		if (entry.type === TRANSACTION_DATA_TYPE) entries.push(entry);
+		if (entry.type === DCPM_TRANSACTION_DATA_TYPE) entries.push(entry);
 	}
 	if (entries.length !== 1) return typeError("The request must carry exactly one payment transaction data entry.");
 

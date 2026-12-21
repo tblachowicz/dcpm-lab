@@ -16,7 +16,7 @@ import {
 	type QueryId,
 } from "../shared/checkout.ts";
 import { DEMO_ISSUER_PUBLIC_JWK } from "../shared/demo-issuer.ts";
-import { TRANSACTION_DATA_TYPE, type PaymentTransactionData } from "../shared/transaction-data.ts";
+import { DCPM_TRANSACTION_DATA_TYPE, TRANSACTION_DATA_TYPE, type DcpmTransactionData, type PaymentTransactionData } from "../shared/transaction-data.ts";
 import type { Attempt, Order, Orders } from "./orders.ts";
 import { MalformedPresentation, verifyPresentation } from "./verify-presentation.ts";
 
@@ -112,7 +112,8 @@ async function signRequest(shopOrigin: string, body: Record<string, unknown>, de
 		amount: signedAmount,
 		payee: { name: MERCHANT_NAME, website: `${shopOrigin}/` },
 	};
-	const transactionData = [base64url.encode(JSON.stringify(payment))];
+	const dcpm: DcpmTransactionData = { type: DCPM_TRANSACTION_DATA_TYPE, credential_ids: credentialIds, amount: signedAmount };
+	const transactionData = [dcpm, payment].map((entry) => base64url.encode(JSON.stringify(entry)));
 	const attempt: Attempt = { nonce, encryptionKey: encryptionPrivate, transactionData, amount: signedAmount, credentialIds, createdAt: Date.now() };
 	if (!(await stub.addAttempt(attempt))) return json({ error: "order_closed" }, 409);
 

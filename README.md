@@ -19,7 +19,7 @@ The lab page shows an emulated Android phone with a Chrome-style browser, a scen
 | 5a | Card and bank account, one button |
 | 5b | Card and bank account, two buttons |
 
-The lab controls change who verifies the user (the wallet, or the browser at Pay) and make one thing go wrong (the merchant declines, signing times out, the signed amount differs, the wallet answers `access_denied`).
+A lab control makes one thing go wrong (the merchant declines, signing times out, the signed amount differs, the wallet answers `access_denied`).
 
 ## How it fits together
 
@@ -32,6 +32,7 @@ One Cloudflare Worker serves every party. Each party is a separate origin, so th
 | `browser.dcpm-lab.loft70.net` | Browser stand-in: toolbar, payment sheet, DCPM state machine |
 | `yellow-wallet.dcpm-lab.loft70.net` | Wallet |
 | `orange-wallet.dcpm-lab.loft70.net` | Wallet |
+| `blue-bank.dcpm-lab.loft70.net` | Blue Bank app: the credential manager of the bank account |
 
 ```mermaid
 flowchart LR
@@ -47,7 +48,7 @@ flowchart LR
 - W3C Digital Credential Payment Method, included as a git submodule.
 - OpenID for Verifiable Presentations with DCQL, `openid4vp-v1-signed`, SD-JWT VC.
 - Cards: EMVCo DPC card credential, schema 1.8 (`urn:emvco:dpc:card:1`). The bank account type is the lab's own.
-- `transaction_data`: FIDO Alliance DPC Transaction Context, single payment (`urn:fido:dpc:payment:1`). This replaces the transaction data type of the DCPM draft.
+- `transaction_data`: two entries, the `digital-credential-payment` type of the DCPM draft and the FIDO Alliance DPC Transaction Context, single payment (`urn:fido:dpc:payment:1`).
 
 Where the lab departs from a specification, or finds two of them at odds, [DESIGN.md](DESIGN.md) says so.
 

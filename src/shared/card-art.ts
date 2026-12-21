@@ -30,12 +30,17 @@ const LOGO_COLOUR: Record<string, string> = {
 	"Purple Bank": "#7333bf",
 };
 
+/** The bank's square logo, in a 1024 x 1024 box. */
+export function bankLogo(bank: string): string {
+	const colour = LOGO_COLOUR[bank] ?? FALLBACK[0];
+	return `<rect width="1024" height="1024" rx="230" fill="${colour}"/><path fill="#fff" d="M192 364 512 174l320 190zM212 384h600v50H212zM252 464h70v260h-70zM402 464h70v260h-70zM552 464h70v260h-70zM702 464h70v260h-70zM212 754h600v50H212z"/>`;
+}
+
 /** A bank account: the bank's square logo, centred on a transparent image with a card's proportions. */
 export function bankArtSvg(bank: string, accountType: keyof typeof ACCOUNT_TYPE_NAMES, last4: string): string {
-	const colour = LOGO_COLOUR[bank] ?? FALLBACK[0];
 	const name = bank.replace(/[<>&"]/g, "");
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" role="img" aria-label="${name} ${ACCOUNT_TYPE_NAMES[accountType].toLowerCase()} account ending in ${last4}">
-<g transform="translate(60 0) scale(0.1953125)"><rect width="1024" height="1024" rx="230" fill="${colour}"/><path fill="#fff" d="M192 364 512 174l320 190zM212 384h600v50H212zM252 464h70v260h-70zM402 464h70v260h-70zM552 464h70v260h-70zM702 464h70v260h-70zM212 754h600v50H212z"/></g>
+<g transform="translate(60 0) scale(0.1953125)">${bankLogo(bank)}</g>
 </svg>`;
 }
 

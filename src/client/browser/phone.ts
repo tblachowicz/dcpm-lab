@@ -5,8 +5,6 @@
 //   ?platform=android|ios   which phone to draw (iOS is a placeholder)
 //   ?url=<lab page>         the page in the tab (default: the shop)
 //   ?bars=0                 omit the emulated status and navigation bars (real phones)
-//   ?auth=browser           the browser authenticates the user at Pay (lab control)
-import { authModeFrom } from "../../shared/lab-controls.ts";
 import { platformFrom } from "../../shared/platforms.ts";
 import { originFor, siteForHost } from "../../shared/sites.ts";
 import { startSheet } from "./sheet.ts";
@@ -38,7 +36,6 @@ if (platform === "ios") {
 		const screen = renderAndroid(phone, { url, showBars });
 		startSheet({
 			platform,
-			auth: authModeFrom(params.get("auth")) ?? "wallet",
 			root: screen.sheetLayer,
 			systemLayer: screen.systemLayer,
 			fromTab: (event) => event.source === screen.tab.contentWindow && event.origin === url.origin,

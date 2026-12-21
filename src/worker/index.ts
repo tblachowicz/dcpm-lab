@@ -1,10 +1,13 @@
 import { env } from "cloudflare:workers";
 import { originFor, siteForHost, type Site } from "../shared/sites.ts";
+import { WALLET_SITES } from "../shared/wallets.ts";
 import { handleWalletApi } from "./issuer.ts";
 import { Orders } from "./orders.ts";
 import { handleShopApi } from "./shop.ts";
 
 export { Orders };
+
+const isWallet = (site: Site): boolean => (WALLET_SITES as readonly string[]).includes(site);
 
 type AssetStore = Pick<Fetcher, "fetch">;
 
@@ -30,10 +33,10 @@ const SHARED_PREFIXES = ["/assets/", "/@", "/node_modules/", "/src/"];
 function frameAncestors(site: Site, origin: string, pathname: string): string {
 	const lab = originFor("lab", origin);
 	if (site === "browser" && pathname.startsWith("/sync/")) {
-		return `${originFor("yellow-wallet", origin)} ${originFor("orange-wallet", origin)} ${lab}`;
+		return `${WALLET_SITES.map((w) => originFor(w, origin)).join(" ")} ${lab}`;
 	}
 	if (site === "browser") return lab;
-	if (site === "shop" || site === "yellow-wallet" || site === "orange-wallet") return `${originFor("browser", origin)} ${lab}`;
+	if (site === "shop" || isWallet(site)) return `${originFor("browser", origin)} ${lab}`;
 	return "'none'";
 }
 
@@ -44,7 +47,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
 
 	if (url.pathname === "/__health") return Response.json({ site, origin: url.origin });
 	if (site === "shop" && url.pathname.startsWith("/api/")) return deps.shopApi(request);
-	if ((site === "yellow-wallet" || site === "orange-wallet") && url.pathname.startsWith("/api/")) return deps.walletApi(request);
+	if (isWallet(site) && url.pathname.startsWith("/api/")) return deps.walletApi(request);
 
 	const shared = SHARED_PREFIXES.some((p) => url.pathname.startsWith(p));
 	const assetUrl = new URL(shared ? url.pathname : `/sites/${site}${url.pathname}`, url);

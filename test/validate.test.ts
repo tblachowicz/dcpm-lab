@@ -5,7 +5,7 @@ import { CREDENTIAL_QUERY } from "../src/shared/checkout.ts";
 
 const total = { currency: "USD", value: "22.50" };
 const encode = (value: unknown) => base64url.encode(JSON.stringify(value));
-const payment = (value = "22.50", currency = "USD") => encode({ type: "urn:fido:dpc:payment:1", credential_ids: ["card"], amount: { currency, value } });
+const payment = (value = "22.50", currency = "USD") => encode({ type: "digital-credential-payment", credential_ids: ["card"], amount: { currency, value } });
 
 function signed(params: Record<string, unknown>, protocol = "openid4vp-v1-signed") {
 	const jws = `${encode({ alg: "ES256" })}.${encode(params)}.c2ln`;

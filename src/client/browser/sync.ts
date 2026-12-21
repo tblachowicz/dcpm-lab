@@ -5,8 +5,7 @@
 import type { SyncRecords, SyncReply } from "../../shared/protocol.ts";
 import { originFor, siteForHost } from "../../shared/sites.ts";
 import type { AccountType, FundingType, InstrumentRecord, WalletSite } from "../../shared/wallets.ts";
-import { VCT_FOR_KIND } from "../../shared/wallets.ts";
-import { attestationPublicKey } from "./attestation.ts";
+import { VCT_FOR_KIND, WALLET_SITES } from "../../shared/wallets.ts";
 import { storeWalletRecords } from "./instruments.ts";
 
 const FUNDING_TYPES: readonly FundingType[] = ["debit", "credit"];
@@ -14,8 +13,8 @@ const ACCOUNT_TYPES: readonly AccountType[] = ["checking", "savings"];
 
 function walletOf(origin: string): WalletSite | null {
 	const site = siteForHost(new URL(origin).hostname);
-	if (site !== "yellow-wallet" && site !== "orange-wallet") return null;
-	return originFor(site, location.origin) === origin ? site : null;
+	const wallet = WALLET_SITES.find((w) => w === site);
+	return wallet && originFor(wallet, location.origin) === origin ? wallet : null;
 }
 
 function isRecord(value: unknown, wallet: WalletSite): value is InstrumentRecord {
@@ -52,8 +51,5 @@ window.addEventListener("message", (event: MessageEvent<SyncRecords>) => {
 		return reply({ ok: false, error: "Every record must be a well-formed card record of the sending wallet." });
 	}
 	storeWalletRecords(wallet, records);
-	attestationPublicKey().then(
-		(attestationKey) => reply({ ok: true, attestationKey }),
-		() => reply({ ok: true }),
-	);
+	reply({ ok: true });
 });

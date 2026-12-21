@@ -1,11 +1,19 @@
-// Payment transaction data: the FIDO DPC Transaction Context, single payment
-// profile `urn:fido:dpc:payment:1` (dpc-tx-ctx.md in the FIDO payments-specs),
-// with its OpenID4VP binding (Appendix A). The lab uses it in place of the
-// DCPM draft's own `digital-credential-payment` entry (DESIGN.md, "Cryptography").
+// Payment transaction data. The request carries the payment twice (DESIGN.md,
+// "Cryptography"): the DCPM draft's `digital-credential-payment` entry, which
+// the browser checks, and the FIDO DPC Transaction Context single payment
+// profile `urn:fido:dpc:payment:1` (dpc-tx-ctx.md in the FIDO payments-specs,
+// OpenID4VP binding in Appendix A), which names the payee.
 import { base64url } from "jose";
 import type { Amount } from "./checkout.ts";
 
 export const TRANSACTION_DATA_TYPE = "urn:fido:dpc:payment:1";
+export const DCPM_TRANSACTION_DATA_TYPE = "digital-credential-payment";
+
+export interface DcpmTransactionData {
+	type: typeof DCPM_TRANSACTION_DATA_TYPE;
+	credential_ids: string[];
+	amount: Amount;
+}
 
 export interface Payee {
 	locale?: string;
@@ -89,18 +97,33 @@ export function checkPayment(entry: unknown): PaymentTransactionData {
 	return entry as unknown as PaymentTransactionData;
 }
 
-/**
- * The request's one payment element. Rejects unrecognized types and anything but
- * exactly one payment profile (section 2.5), as whoever shows the payment must.
- */
-export function readTransactionData(transactionData: unknown): PaymentTransactionData {
-	if (!Array.isArray(transactionData) || transactionData.length !== 1)
-		return invalid("The request must carry exactly one payment.");
+function decode(element: unknown): Record<string, unknown> {
 	let entry: unknown;
 	try {
-		entry = JSON.parse(new TextDecoder().decode(base64url.decode(transactionData[0] as string)));
+		entry = JSON.parse(new TextDecoder().decode(base64url.decode(element as string)));
 	} catch {
 		return invalid("The transaction data cannot be decoded.");
 	}
-	return checkPayment(entry);
+	return isObject(entry) ? entry : invalid("The transaction data is malformed.");
+}
+
+/**
+ * The request's payment. Rejects unrecognized types and anything but one FIDO
+ * payment profile (FIDO section 2.5) with one DCPM entry, and two entries that
+ * do not say the same about the amount and the Credential Queries. Returns the
+ * FIDO element.
+ */
+export function readTransactionData(transactionData: unknown): PaymentTransactionData {
+	if (!Array.isArray(transactionData)) return invalid("The request has no transaction data.");
+	const entries = transactionData.map(decode);
+	const dcpm = entries.filter((e) => e.type === DCPM_TRANSACTION_DATA_TYPE);
+	const fido = entries.filter((e) => e.type === TRANSACTION_DATA_TYPE);
+	if (dcpm.length + fido.length !== entries.length) invalid("The request carries transaction data this wallet does not recognize.");
+	if (dcpm.length !== 1 || fido.length !== 1) invalid("The request must carry the payment once in each of its two forms.");
+	const payment = checkPayment(fido[0]);
+	const amount = dcpm[0]!.amount as Partial<Amount> | undefined;
+	const ids = dcpm[0]!.credential_ids;
+	if (amount?.value !== payment.amount.value || amount?.currency !== payment.amount.currency) invalid("The two payment entries differ in their amount.");
+	if (!Array.isArray(ids) || [...ids].sort().join() !== [...payment.credential_ids].sort().join()) invalid("The two payment entries name different credentials.");
+	return payment;
 }

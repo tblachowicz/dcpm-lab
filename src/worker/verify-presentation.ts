@@ -137,7 +137,7 @@ export async function verifyPresentation(presentation: string, expect: Expectati
 		audience: binding.aud === expect.audience,
 		fresh: iat <= now + CLOCK_SKEW_S && iat >= now - MAX_AGE_S,
 		sdHash: binding.sd_hash === (await sha256(presented)),
-		amount: hashAlg === TRANSACTION_DATA_HASH_ALG && hashes.length === expectedHashes.length && expectedHashes.every((h) => hashes.includes(h)),
+		amount: hashAlg === TRANSACTION_DATA_HASH_ALG && hashes.length === expectedHashes.length && expectedHashes.every((h, i) => hashes[i] === h),
 		requestedClaims: expect.requiredClaims.every((c) => c in disclosed),
 	};
 	return {

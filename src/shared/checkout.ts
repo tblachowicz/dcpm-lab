@@ -17,8 +17,8 @@ const CARD_QUERY = {
 	id: "card",
 	format: "dc+sd-jwt",
 	meta: { vct_values: [PAYMENT_CARD_VCT] },
-	// Only the credential_id: the merchant learns which credential paid, not the network or the card number.
-	claims: [{ path: ["credential_id"] }],
+	// The issuer's card reference and the network: what the merchant needs to route the payment.
+	claims: [{ path: ["card_id"] }, { path: ["network"] }],
 };
 const BANK_QUERY = {
 	id: "bank",

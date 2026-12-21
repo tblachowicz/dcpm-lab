@@ -1,20 +1,6 @@
-// Lab controls (DESIGN.md, "Lab controls"): how the user is authenticated, and
-// one thing that can go wrong. Each party gets only the setting it acts on:
-// the browser the authentication mode, the shop its fault, the wallets how
+// Lab controls (DESIGN.md, "Lab controls"): one thing that can go wrong. Each
+// party gets only the setting it acts on: the shop its fault, the wallets how
 // they report a cancel.
-
-/** Who authenticates the user (spec: "Credential manager requirements"). */
-export type AuthMode = "wallet" | "browser";
-
-export const AUTH_MODES: Record<AuthMode, { title: string; note?: string; detail: string }> = {
-	wallet: { title: "Wallet verifies", detail: "The wallet asks for your fingerprint after you confirm the payment in it." },
-	browser: {
-		title: "Browser verifies at Pay",
-		note: "Spec option, mechanism not defined",
-		detail:
-			"Spec option, mechanism not defined. The spec lets a wallet accept an authentication attestation from the browser, e.g. after a fingerprint prompt at Pay, but its open issue \"User-agent authentication attestation\" notes that no mechanism exists to convey or trust one. The attestation format, and how the wallet comes to trust the browser, are the lab's own. Here the browser asks for your fingerprint when you tap Pay; the wallet still asks you to confirm, and skips its own fingerprint prompt only if it can verify the attestation.",
-	},
-};
 
 export type Fault = "none" | "decline" | "timeout" | "amount" | "access-denied";
 
@@ -38,7 +24,6 @@ export const FAULTS: Record<Fault, { title: string; detail: string }> = {
 	},
 };
 
-export const authModeFrom = (value: string | null | undefined): AuthMode | null => (value === "wallet" || value === "browser" ? value : null);
 export const faultFrom = (value: string | null | undefined): Fault | null => (value && value in FAULTS ? (value as Fault) : null);
 
 /** How a wallet reports that the user cancelled its ceremony. */

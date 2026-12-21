@@ -12,11 +12,10 @@ import { walletIconSvg } from "../../shared/wallet-icons.ts";
 import { originFor } from "../../shared/sites.ts";
 import { artOf, instrumentName, VCT_FOR_KIND, type Instrument } from "../../shared/wallets.ts";
 import { credentialFor, type HeldCredential } from "./credentials.ts";
-import { cancelReply, thisWallet, trustedBrowserKey, walletInstruments } from "./store.ts";
-import { checkAttestation } from "./ua-attestation.ts";
+import { cancelReply, thisWallet, walletInstruments } from "./store.ts";
 import "@fontsource-variable/roboto";
 import "./wallet.css";
-import { PLATFORMS, platformFrom } from "../../shared/platforms.ts";
+import { platformFrom } from "../../shared/platforms.ts";
 import { RequestRejected, verifyRequest, type VerifiedRequest } from "./verify-request.ts";
 
 const wallet = thisWallet();
@@ -61,15 +60,7 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 	// Normally provisioned when the scenario is set up; fetched here if missing.
 	const heldPromise = credentialFor(instrument);
 	heldPromise.catch(() => {});
-	// Spec: the wallet may rely on the browser's authentication only if it can
-	// verify the attestation; otherwise it authenticates the user itself.
-	let browserAuthenticated = false;
-	if (present.uaAttestation !== undefined) {
-		const check = await checkAttestation(present, location.origin, { origin: browserOrigin, key: trustedBrowserKey() });
-		browserAuthenticated = check.ok;
-		trace("wallet.attestation", check.ok ? { ok: true, attestation: present.uaAttestation } : { ok: false, reason: check.reason, attestation: present.uaAttestation });
-	}
-	const approved = (await showConsent(verified, instrument, browserAuthenticated)) && (browserAuthenticated || (await showFingerprint(verified)));
+	const approved = (await showConsent(verified, instrument)) && (await showFingerprint(verified));
 	if (!approved) {
 		// OpenID4VP lets a wallet report the user declining as an access_denied
 		// error response; by default this wallet cancels the ceremony instead.
@@ -81,7 +72,7 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		trace("wallet.cancelled");
 		return reply({ type: "result", outcome: "cancelled" });
 	}
-	trace("wallet.approved", { instrument: instrumentName(instrument), authenticatedBy: browserAuthenticated ? "browser" : "wallet", browserName: PLATFORMS[platform].browser });
+	trace("wallet.approved", { instrument: instrumentName(instrument) });
 	let response: string;
 	try {
 		response = await buildResponse(verified, await heldPromise, present.origin);
@@ -149,13 +140,12 @@ function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
 	});
 }
 
-/** The approval sheet. Unless the browser already authenticated the user, the fingerprint prompt follows. */
-function showConsent(request: VerifiedRequest, instrument: Instrument, browserAuthenticated: boolean): Promise<boolean> {
+/** The approval sheet; the fingerprint prompt follows. */
+function showConsent(request: VerifiedRequest, instrument: Instrument): Promise<boolean> {
 	const el = sheet(`
 		<p class="lead">Pay <strong>${escapeHtml(request.payeeName)}</strong></p>
 		<p class="amount">${escapeHtml(money(request.amount))}</p>
 		<div class="card">${instrumentArtSvg(artOf(instrument))}<span>${escapeHtml(instrumentName(instrument))}</span></div>
-		${browserAuthenticated ? `<p class="verified-by">${CHECK_ICON}<span>You verified it's you in ${escapeHtml(PLATFORMS[platform].browser)} when you tapped Pay.</span></p>` : ""}
 		<footer><button class="primary" data-action="confirm">Confirm</button></footer>`);
 	return choice(el);
 }

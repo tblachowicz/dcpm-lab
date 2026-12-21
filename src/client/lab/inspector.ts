@@ -9,7 +9,7 @@ import { base64url } from "jose";
 import { decodeDisclosure, splitSdJwt } from "../../shared/sd-jwt.ts";
 import { originFor, siteForHost } from "../../shared/sites.ts";
 import { LANES, type Lane, type StepId, type TraceMessage } from "../../shared/trace.ts";
-import { WALLETS, type WalletSite } from "../../shared/wallets.ts";
+import { WALLET_SITES, WALLETS, type WalletSite } from "../../shared/wallets.ts";
 import "./inspector.css";
 
 // Payloads are whatever the parties sent; the catalogue reads them loosely.
@@ -144,20 +144,6 @@ const STEPS: Record<StepId, Step> = {
 		explain: "The merchant confirms or changes the total for the selected instrument; in scenario 5 a card gets a $2.00 Card Discount.",
 		payloads: (d) => [{ label: "details", value: d.details }],
 	},
-	"ua.authenticated": {
-		from: "browser",
-		label: () => "Verifies the user at Pay",
-		explain:
-			"Spec option, mechanism not defined (lab control \"Browser verifies at Pay\"): the browser collects the user's fingerprint at the Pay affordance, before it fires paymentauthorize, and will attest this to the wallet. The spec allows it (\"Credential manager requirements\"), but its open issue \"User-agent authentication attestation\" notes that no mechanism exists; the attestation format here is the lab's own.",
-		merchant: () => ["Nothing: authentication never reaches the page"],
-		browser: () => ["The fingerprint check, which never leaves the phone"],
-	},
-	"ua.cancelled": {
-		from: "browser",
-		label: () => "User cancels the fingerprint prompt",
-		explain: "The user dismissed the browser's fingerprint prompt. No paymentauthorize event fires; the sheet stays ready.",
-		merchant: () => ["Nothing"],
-	},
 	returned: {
 		from: "browser",
 		label: (d) => `Back to READY: ${d.message}`,
@@ -186,7 +172,7 @@ const STEPS: Record<StepId, Step> = {
 		to: "shop",
 		label: (d) => (d.ok ? "Signed request (JWS)" : `Error ${d.status}`),
 		explain:
-			"An OpenID4VP request object signed with the merchant's key, with its certificate in x5c. It carries a fresh nonce, expected_origins, the DCQL query, the payment as transaction_data (FIDO DPC Transaction Context: amount, payee and a new transaction_id), and a one-time public key to encrypt the response to.",
+			"An OpenID4VP request object signed with the merchant's key, with its certificate in x5c. It carries a fresh nonce, expected_origins, the DCQL query, the payment twice as transaction_data (the DCPM draft's digital-credential-payment entry with the amount, and the FIDO DPC Transaction Context with amount, payee and a new transaction_id), and a one-time public key to encrypt the response to.",
 		merchant: () => ["Everything in it: the merchant wrote it"],
 		payloads: (d) => (d.ok ? requestObject(d.answer?.data ? d.answer : undefined) : [{ label: "Answer", value: d.answer }]),
 	},
@@ -218,22 +204,7 @@ const STEPS: Record<StepId, Step> = {
 		explain:
 			"The browser calls only the wallet that holds the chosen card, passing the merchant's request unchanged, the origin of the page that made it, and the total it showed.",
 		merchant: () => ["Not which wallet was asked"],
-		wallet: (d) => [
-			`Origin, as the browser saw it: ${d.origin}`,
-			`Total shown in the sheet: ${money(d.total)}`,
-			`Which of its instruments: ${d.instrumentId}`,
-			...(d.uaAttestation ? ["The browser's attestation that it verified the user"] : []),
-		],
-		payloads: (d) => jws("Browser's authentication attestation", d.uaAttestation),
-	},
-	"wallet.attestation": {
-		from: "wallet",
-		label: (d) => (d.ok ? "Accepts the browser's attestation" : "Rejects the attestation, verifies itself"),
-		// Spec option, mechanism not defined.
-		explain:
-			"Spec option, mechanism not defined. The wallet may skip its own authentication only if the attestation comes from a browser it trusts and is bound to the current request; otherwise it must authenticate the user itself (spec: \"Credential manager requirements\"). Here it checks the browser's signature, the request hash, origin, card, amount and age.",
-		wallet: (d) => (d.ok ? ["Signed by the browser it trusts", "Bound to this request, origin, card and amount", "Recent"] : [String(d.reason)]),
-		payloads: (d) => jws("Attestation", d.attestation),
+		wallet: (d) => [`Origin, as the browser saw it: ${d.origin}`, `Total shown in the sheet: ${money(d.total)}`, `Which of its instruments: ${d.instrumentId}`],
 	},
 	"wallet.verified": {
 		from: "wallet",
@@ -250,10 +221,10 @@ const STEPS: Record<StepId, Step> = {
 	},
 	"wallet.approved": {
 		from: "wallet",
-		label: (d) => (d.authenticatedBy === "browser" ? "User approves (verified by the browser)" : "User approves, fingerprint"),
+		label: () => "User approves, fingerprint",
 		explain:
-			"The wallet showed the merchant, the amount and the card, and the user confirmed. Its ceremony remains the authoritative consent moment for what is released, whoever authenticated the user.",
-		wallet: (d) => [`Instrument: ${d.instrument}`, d.authenticatedBy === "browser" ? `User verified by: ${d.browserName}, at Pay` : "User verified by: the wallet's fingerprint prompt"],
+			"The wallet showed the merchant, the amount and the card, and the user confirmed. Its ceremony is the authoritative consent moment for what is released.",
+		wallet: (d) => [`Instrument: ${d.instrument}`, "User verified by: the wallet's fingerprint prompt"],
 	},
 	"wallet.presented": {
 		from: "wallet",
@@ -338,7 +309,8 @@ function lanesFor(origin: string): { lanes: Lane[]; wallet?: WalletSite } | null
 	if (!site || originFor(site, location.origin) !== origin) return null;
 	if (site === "shop") return { lanes: ["shop", "server"] };
 	if (site === "browser") return { lanes: ["browser"] };
-	if (site === "yellow-wallet" || site === "orange-wallet") return { lanes: ["wallet"], wallet: site };
+	const wallet = WALLET_SITES.find((w) => w === site);
+	if (wallet) return { lanes: ["wallet"], wallet };
 	return null;
 }
 

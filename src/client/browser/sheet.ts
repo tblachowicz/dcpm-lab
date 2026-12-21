@@ -14,9 +14,7 @@ import type {
 	SheetToPage,
 	WalletToBrowser,
 } from "../../shared/protocol.ts";
-import type { AuthMode } from "../../shared/lab-controls.ts";
 import { PLATFORMS, type Platform } from "../../shared/platforms.ts";
-import { attest } from "./attestation.ts";
 import { originFor } from "../../shared/sites.ts";
 import { WALLETS, type InstrumentRecord } from "../../shared/wallets.ts";
 import { svgDataUrl, walletIconSvg } from "../../shared/wallet-icons.ts";
@@ -40,15 +38,11 @@ interface Session {
 	selected: { handle: string; instrument: InstrumentRecord } | null;
 	state: State;
 	message: { text: string; kind: "info" | "error" } | null;
-	/** True while the browser's own fingerprint prompt is up (lab control "Browser verifies at Pay"). */
-	verifying: boolean;
 }
 
 /** Where the phone page lets the sheet draw, and which messages come from its tab. */
 export interface SheetHost {
 	platform: Platform;
-	/** Who authenticates the user: the wallet, or the browser at Pay (a lab control). */
-	auth: AuthMode;
 	/** Layer over the tab for the sheet. */
 	root: HTMLElement;
 	/** Layer over the whole screen for the wallet's system prompt. */
@@ -85,7 +79,6 @@ function onOpen(event: MessageEvent<OpenSheet>): void {
 		selected: null,
 		state: "ACTIVE",
 		message: null,
-		verifying: false,
 	};
 	port.onmessage = (e: MessageEvent<PageToSheet>) => onPageMessage(e.data);
 	trace("sheet.opened", {
@@ -172,24 +165,9 @@ function fail(error: SerializedError): void {
 /** Spec: "authorize a digital credential payment". */
 async function authorize(): Promise<void> {
 	const s = session;
-	if (!s || s.state !== "READY" || !s.selected || s.verifying) return;
+	if (!s || s.state !== "READY" || !s.selected) return;
 	const total: Amount = { ...s.details.total.amount };
 
-	// Spec: the browser may collect the user's authentication at Pay and attest
-	// it to the wallet. The prompt comes first; cancelling it leaves the sheet ready.
-	let authTime: number | undefined;
-	if (host.auth === "browser") {
-		s.verifying = true;
-		const verified = await verifyUser(total, s.merchantName);
-		s.verifying = false;
-		if (session !== s) return;
-		if (!verified) {
-			trace("ua.cancelled");
-			return;
-		}
-		authTime = Math.floor(Date.now() / 1000);
-		trace("ua.authenticated", { total });
-	}
 	setState("AUTHORIZING");
 	trace("authorize", { total });
 	send({ type: "authorize", total });
@@ -225,23 +203,11 @@ async function authorize(): Promise<void> {
 		total,
 		instrumentId: selection.instrument.instrumentId,
 	};
-	if (authTime !== undefined && typeof signedRequest.data.request === "string") {
-		present.uaAttestation = await attest({
-			wallet: originFor(selection.instrument.wallet, location.origin),
-			requestJws: signedRequest.data.request,
-			origin: present.origin,
-			amount: total,
-			instrument: present.instrumentId,
-			authTime,
-		}).catch(() => undefined);
-		if (session !== s) return;
-	}
 	trace("invoke", {
 		wallet: WALLETS[selection.instrument.wallet].name,
 		origin: present.origin,
 		total,
 		instrumentId: present.instrumentId,
-		uaAttestation: present.uaAttestation,
 	});
 	const result = await invokeWallet(present, selection.instrument);
 	if (session !== s) return;
@@ -285,64 +251,8 @@ function invokeWallet(present: PresentRequest, instrument: InstrumentRecord): Pr
 }
 
 function cancel(): void {
-	if (!session || session.verifying || ["AUTHENTICATING", "PROCESSING", "DONE"].includes(session.state)) return;
+	if (!session || ["AUTHENTICATING", "PROCESSING", "DONE"].includes(session.state)) return;
 	fail({ name: "AbortError", message: "The user cancelled the payment." });
-}
-
-const FINGERPRINT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-	<path d="M5.5 9.5a7 7 0 0 1 13 0"/><path d="M7 19.5c-1-1.6-1.5-3.4-1.5-5.5a6.5 6.5 0 0 1 13 0v.5"/>
-	<path d="M10 20.5c-.9-1.8-1.3-3.8-1.3-6a3.3 3.3 0 0 1 6.6 0c0 1.5.1 3 .7 4.5"/><path d="M12 14.5c0 2.3.6 4.4 1.8 6.3"/>
-	<path d="M6.5 5.5a9 9 0 0 1 11 0"/></g></svg>`;
-const CHECK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 12.5 4 4 8-9"/></svg>`;
-const BROWSER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.5" d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9S14.5 18.4 12 21c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></svg>`;
-
-/**
- * The browser's fingerprint prompt at Pay, drawn as the platform's biometric
- * prompt over the whole screen. Tapping the icon is touching the sensor.
- */
-function verifyUser(total: Amount, merchantName: string): Promise<boolean> {
-	const browserName = PLATFORMS[host.platform].browser;
-	const backdrop = h("div", { className: "biometric-backdrop" });
-	backdrop.innerHTML = `<div class="biometric" role="dialog" aria-modal="true" aria-labelledby="biometric-title" tabindex="-1">
-		<header><span class="app-icon">${BROWSER_ICON}</span><span>${browserName}</span></header>
-		<h2 id="biometric-title">Verify it's you</h2>
-		<p class="subtitle"></p>
-		<button class="fingerprint" data-action="confirm" aria-label="Touch the fingerprint sensor">${FINGERPRINT_ICON}</button>
-		<p class="auth" role="status" aria-live="polite">Touch the fingerprint sensor</p>
-		<footer><button class="text" data-action="cancel">Cancel</button></footer>
-	</div>`;
-	backdrop.querySelector(".subtitle")!.textContent = `Confirm paying ${money(total)} to ${merchantName}`;
-	host.systemLayer.append(backdrop);
-	const dialog = backdrop.querySelector<HTMLElement>(".biometric")!;
-	const sensor = backdrop.querySelector<HTMLButtonElement>(".fingerprint")!;
-	const status = backdrop.querySelector<HTMLElement>(".auth")!;
-	dialog.focus();
-	return new Promise((resolve) => {
-		const done = (ok: boolean) => {
-			backdrop.remove();
-			host.root.querySelector<HTMLElement>(".sheet")?.focus();
-			resolve(ok);
-		};
-		backdrop.querySelector('[data-action="cancel"]')!.addEventListener("click", () => done(false));
-		dialog.addEventListener("keydown", (e) => {
-			if (e.key !== "Escape") return;
-			e.stopPropagation();
-			done(false);
-		});
-		sensor.addEventListener("click", () => {
-			if (sensor.disabled) return;
-			sensor.disabled = true;
-			sensor.classList.add("reading");
-			status.textContent = "Checking…";
-			setTimeout(() => {
-				sensor.classList.replace("reading", "ok");
-				sensor.innerHTML = CHECK_ICON;
-				status.textContent = "Verified";
-				status.classList.add("ok");
-				setTimeout(() => done(true), 500);
-			}, 700);
-		});
-	});
 }
 
 function finish(result: "success" | "fail" | "unknown"): void {
@@ -378,7 +288,6 @@ const CLOSE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none
 const STATUS: Partial<Record<State, string>> = {
 	AWAITING_PRICE_UPDATE: "Checking the price with the merchant…",
 	AUTHORIZING: "Contacting the merchant…",
-	AUTHENTICATING: "Continue in your wallet…",
 	PROCESSING: "Processing payment…",
 	DONE: "Payment complete",
 };
@@ -448,7 +357,7 @@ function render(): void {
 	const status = h(
 		"div",
 		{ className: `status ${s.message?.kind ?? ""}`, role: s.message?.kind === "error" ? "alert" : "status", "aria-live": "polite" },
-		s.message?.text ?? STATUS[s.state] ?? (s.instruments.length && !s.selected ? (s.instruments.every((r) => r.art.kind === "card") ? "Choose a card to continue." : "Choose a card or account to continue.") : ""),
+		s.message?.text ?? (s.state === "AUTHENTICATING" && s.selected ? `Continue in ${WALLETS[s.selected.instrument.wallet].name}…` : STATUS[s.state]) ?? (s.instruments.length && !s.selected ? (s.instruments.every((r) => r.art.kind === "card") ? "Choose a card to continue." : "Choose a card or account to continue.") : ""),
 	);
 	if (busy && s.state !== "DONE") status.prepend(h("span", { className: "spinner", "aria-hidden": "true" }));
 

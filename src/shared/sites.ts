@@ -1,7 +1,7 @@
 // The parties in the lab, each served from its own origin.
 // Production hosts live under dcpm-lab.loft70.net; for local development the
 // same names work under dcpm-lab.localhost, which browsers resolve to loopback.
-export const SITES = ["lab", "shop", "browser", "yellow-wallet", "orange-wallet"] as const;
+export const SITES = ["lab", "shop", "browser", "yellow-wallet", "orange-wallet", "blue-bank"] as const;
 
 export type Site = (typeof SITES)[number];
 

@@ -21,7 +21,7 @@ Out of scope for now:
 - Payment provider and card issuer authorization.
 - The `org-iso-mdoc` protocol; only `openid4vp-v1-signed` with `dc+sd-jwt` is used.
 
-Standards the lab follows besides DCPM (decided 2026-12-21): cards are EMVCo DPC card credentials (schema 1.8, as in the `pda-dpc-poc` project), and `transaction_data` is the FIDO DPC Transaction Context (`dpc-tx-ctx.md`, profile `urn:fido:dpc:payment:1`).
+Standards the lab follows besides DCPM (decided 2026-12-21): cards are EMVCo DPC card credentials (schema 1.8, as in the `pda-dpc-poc` project), and `transaction_data` carries the FIDO DPC Transaction Context (`dpc-tx-ctx.md`, profile `urn:fido:dpc:payment:1`) beside the DCPM draft's own entry.
 - Fallbacks other than 4a (see Scenarios).
 
 ## Parties and origins
@@ -35,6 +35,7 @@ Each party is a separate origin under `dcpm-lab.loft70.net`, so the browser enfo
 | `browser.dcpm-lab.loft70.net` | Browser (user agent) stand-in | The phone's screen: system bars, browser toolbar, the tab, the payment sheet, DCPM state machine, instrument matching, `instrumentHandle`, signed-request checks, timeout |
 | `yellow-wallet.dcpm-lab.loft70.net` | Credential manager | Instrument records, card credentials, device key, approval screen |
 | `orange-wallet.dcpm-lab.loft70.net` | Credential manager | Same as Yellow Wallet |
+| `blue-bank.dcpm-lab.loft70.net` | Credential manager | The Blue Bank app: holds the bank account (scenario 5), with the same screens as a wallet |
 
 How they connect:
 
@@ -90,17 +91,17 @@ sequenceDiagram
 ## Cryptography
 
 - Merchant request: ES256 JWS request object (`typ: oauth-authz-req+jwt`) signed by the shop server, with `client_id` `x509_san_dns:shop.dcpm-lab.loft70.net` and an `x5c` chain from a lab CA. Payload: `expected_origins`, fresh `nonce`, `dcql_query` equal to the page's `credentialQuery`, one `transaction_data` entry, `response_mode: dc_api.jwt`, and an ephemeral P-256 response-encryption key in `client_metadata`.
-- Transaction data: the FIDO DPC Transaction Context single payment profile: `type` `urn:fido:dpc:payment:1`, `credential_ids` (the Credential Queries the amount is the price for), a new `transaction_id` for every request, `amount`, and `payee` (`name` "Lab Shop" and `website`). The wallet rejects an unrecognized type, anything but exactly one payment profile, and an element that does not fit the profile's schema, and takes the merchant name it shows from `payee`. This replaces the `digital-credential-payment` entry of the DCPM draft: the browser stand-in runs the draft's signed request checks on the FIDO entry instead. The two specs need aligning; raise it with the authors.
-- Card credential: an EMVCo DPC card credential, schema 1.8, as SD-JWT VC (`typ` `dc+sd-jwt`, ES256): `vct` `urn:emvco:dpc:card:1` with `vct#integrity`, `iss` `https://credentials.dcpm-lab.loft70.net`, `iat`, `exp` (365 days), `cnf` bound to the wallet's device key, and the selectively disclosable claims `credential_id` (a fixed UUID per lab card) and `network` (the placeholder `demonet`, since the lab has no card networks). Art, last four digits, type and issuer name are not claims: the provisioning endpoint returns them as `urn:emvco:dpc:card:meta:1` metadata beside the credential (the wallet of the lab draws the same art from its own instrument list). The `pda-dpc-poc` project issues a type per bank that extends this one; the lab uses the EMVCo type itself. The device key is a non-extractable WebCrypto P-256 key in IndexedDB on the wallet's origin. The provisioning endpoint `POST /api/provision` on each wallet origin signs a credential for one of the lab's instruments with the demo issuer key (Worker secret `DEMO_ISSUER_KEY`). There is no enrolment: any wallet may get any lab card.
+- Transaction data: two entries for the same payment, in this order (decided 2026-12-21, without aligning the two specs). The DCPM draft's `digital-credential-payment` entry (`credential_ids`, `amount`), which the browser's signed request checks read. The FIDO DPC Transaction Context single payment profile (`type` `urn:fido:dpc:payment:1`, `credential_ids`, a new `transaction_id` for every request, `amount`, and `payee` with `name` "Lab Shop" and `website`), from which the wallet takes the merchant name. The wallet requires one of each, with the same amount and `credential_ids`, rejects any other type, and checks the FIDO element against the profile's schema. The key binding JWT carries one hash per entry, in order.
+- Card credential: an EMVCo DPC card credential, schema 1.8, as SD-JWT VC (`typ` `dc+sd-jwt`, ES256): `vct` `urn:emvco:dpc:card:1` with `vct#integrity`, `iss` `https://credentials.dcpm-lab.loft70.net`, `iat`, `exp` (365 days), `cnf` bound to the wallet's device key, and the selectively disclosable claims `credential_id` and `card_id` (fixed UUIDs per lab card) and `network` (the placeholder `demonet`, since the lab has no card networks). Art, last four digits, type and issuer name are not claims: the provisioning endpoint returns them as `urn:emvco:dpc:card:meta:1` metadata beside the credential (the wallet of the lab draws the same art from its own instrument list). The `pda-dpc-poc` project issues a type per bank that extends this one; the lab uses the EMVCo type itself. The device key is a non-extractable WebCrypto P-256 key in IndexedDB on the wallet's origin. The provisioning endpoint `POST /api/provision` on each wallet origin signs a credential for one of the lab's instruments with the demo issuer key (Worker secret `DEMO_ISSUER_KEY`). There is no enrolment: any wallet may get any lab card.
 - Bank account credential (scenario 5): SD-JWT VC like the card, `vct` `https://credentials.dcpm-lab.loft70.net/bank-account`, with selectively disclosable claims `bank`, `account_type`, `last4` and `art`. EMVCo DPC covers cards only, so this type is the lab's own. The `art` of an account is its bank's square logo (the app icons of `pda-dpc-poc`) on a transparent image with a card's proportions. The spec's example uses `mso_mdoc` for the bank account; the lab uses SD-JWT VC for both kinds (decided 2026-12-15), since the spec lets the merchant name any format and the lab implements only SD-JWT VC.
-- Presentation: the issuer JWT, only the disclosures for the claims in the DCQL query (`credential_id` for a card; `network` stays in the wallet), and a KB-JWT (`typ` `kb+jwt`) signed with the device key, carrying `iat`, `nonce`, `aud` `origin:https://shop.dcpm-lab.loft70.net` (OpenID4VP Appendix A.4: the origin even for signed requests), `sd_hash` and `transaction_data_hashes` (SHA-256 over each `transaction_data` string as received; no `transaction_data_hashes_alg`, since the request names none, per Appendix B.3.3.1). For a bank account the claims are `bank` and `last4`; `account_type` and `art` stay in the wallet. It goes in `vp_token.card[0]` or `vp_token.bank[0]`, keyed by the Credential Query it answers, encrypted to the merchant as a JWE (`ECDH-ES`, `A128GCM`).
+- Presentation: the issuer JWT, only the disclosures for the claims in the DCQL query (`card_id` and `network` for a card; `credential_id` stays in the wallet), and a KB-JWT (`typ` `kb+jwt`) signed with the device key, carrying `iat`, `nonce`, `aud` `origin:https://shop.dcpm-lab.loft70.net` (OpenID4VP Appendix A.4: the origin even for signed requests), `sd_hash` and `transaction_data_hashes` (SHA-256 over each `transaction_data` string as received; no `transaction_data_hashes_alg`, since the request names none, per Appendix B.3.3.1). For a bank account the claims are `bank` and `last4`; `account_type` and `art` stay in the wallet. It goes in `vp_token.card[0]` or `vp_token.bank[0]`, keyed by the Credential Query it answers, encrypted to the merchant as a JWE (`ECDH-ES`, `A128GCM`).
 - Shop server on completion: decrypt with the attempt's key, take the single presentation, which must answer a Credential Query listed in the attempt's `credential_ids`, then check the issuer signature against the pinned demo issuer public key (`src/shared/demo-issuer.ts`, standing in for issuer trust), `vct`, each disclosure against the signed `_sd` digests, the KB-JWT signature against `cnf.jwk`, `nonce`, `aud`, `iat` (at most 5 minutes old), `sd_hash`, the `transaction_data` hash, and that every requested claim was disclosed; then mark the nonce used. The merchant console shows each check and the disclosed claims.
 
 ## Card data visibility
 
 | Data | Payment sheet (browser) | Merchant page during checkout | Merchant after payment |
 |---|---|---|---|
-| Wallet name and icon, art, bank, card or account type, last four | Yes, from the instrument record | No | Card: `credential_id` only. Bank account: `bank`, `last4` |
+| Wallet name and icon, art, bank, card or account type, last four | Yes, from the instrument record | No | Card: `card_id`, `network`. Bank account: `bank`, `last4` |
 | `type` (merchant's own query id, `card`) | n/a | Yes | n/a |
 | `type` (`bank`, scenario 5) | n/a | Yes | n/a |
 | `fundingType` metadata (`debit`, `credit`), `instrumentType` `card` | n/a | Yes | n/a |
@@ -115,21 +116,27 @@ Asked for on 2026-12-21:
 
 - The sheet names the merchant by its page title ("Lab Shop"), not its origin; the browser toolbar still shows the host. The title is chosen by the page, so a real browser would likely keep showing the origin.
 - With one matching instrument the sheet shows it without a radio button, and the browser selects it when the sheet opens, so the merchant gets `paymentmethodchange` and an `instrumentHandle` as usual. The cost: that merchant learns, without any action of the user, that there is a matching instrument and its metadata.
-- Cancel is a round X button at the top right of the sheet and of the wallet's screens. The wallet's fingerprint prompt has it too; the browser's own prompt keeps its Cancel button.
+- Cancel is a round X button at the top right of the sheet and of the wallet's screens. The wallet's fingerprint prompt has it too.
 - The wallet shows the merchant name, the amount and the instrument, with a Confirm button, and no list of the claims it shares. The DCPM draft asks for the requested claims to be shown before presentation, so this is a departure from it.
 
-Open tension: the FIDO Transaction Context (section 5.1.4) forbids the credential provider to rely on an authentication made before it received the request, which rules out the "Browser verifies at Pay" lab control. The control is kept, as the DCPM option it illustrates.
+## Known issues
+
+Accepted for this proof of concept (2026-12-21), to come back to before it is taken further:
+
+- One instrument, privacy: because the browser selects a single instrument itself, the merchant gets `paymentmethodchange` with its metadata as soon as the sheet opens, and so can tell "has a matching instrument and cancelled" from "has none", which the DCPM spec means to prevent.
+- Two transaction data types: the FIDO Transaction Context (section 2.5) rejects any `transaction_data` type it does not recognize, so a wallet that knows only FIDO would refuse these requests because of the DCPM entry. The lab's wallets recognize both.
+- The DCPM draft asks for the requested claims to be shown before presentation, and the lab's sheets show none. The sheet shows the merchant's page title instead of its origin.
 
 ## Scenarios
 
-| # | Yellow Wallet | Orange Wallet | What it shows |
-|---|---|---|---|
-| 1 | Blue Bank Debit Card ...4444 | none | Baseline flow end to end |
-| 2 | Blue Bank Debit Card ...4444, Purple Bank Credit Card ...1111 | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
-| 3 | Blue Bank Debit Card ...4444 | Purple Bank Credit Card ...1111 | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
-| 4 | none | none | No matching card, fallback 4a (exactly as the spec defines it) |
-| 5a | Blue Bank Debit Card ...4444, Blue Bank checking ...6789 | none | Card and bank account, one Buy now button: one `credentialQuery` with a `card` and a `bank` query; the sheet lists both, and `paymentmethodchange` tells the shop which query matched. Cards are $2.00 cheaper |
-| 5b | Blue Bank Debit Card ...4444, Blue Bank checking ...6789 | none | Card and bank account, two buttons (Buy with card, Buy with account): each button's `credentialQuery` holds only its own query, so the sheet lists only that instrument. Cards are $2.00 cheaper |
+| # | Yellow Wallet | Orange Wallet | Blue Bank | What it shows |
+|---|---|---|---|---|
+| 1 | Blue Bank Debit Card ...4444 | none | none | Baseline flow end to end |
+| 2 | Blue Bank Debit Card ...4444, Purple Bank Credit Card ...1111 | none | none | Choosing between two cards in one wallet; new `instrumentHandle` per selection; the price stays fixed whichever card is chosen |
+| 3 | Blue Bank Debit Card ...4444 | Purple Bank Credit Card ...1111 | none | One sheet listing cards from two wallets, each labelled with its wallet; the request goes only to the chosen wallet, whose own approval screen appears |
+| 4 | none | none | none | No matching card, fallback 4a (exactly as the spec defines it) |
+| 5a | Blue Bank Debit Card ...4444 | none | Blue Bank checking ...6789 | Card and bank account, one Buy now button: one `credentialQuery` with a `card` and a `bank` query; the sheet lists both, and `paymentmethodchange` tells the shop which query matched. Cards are $2.00 cheaper |
+| 5b | Blue Bank Debit Card ...4444 | none | Blue Bank checking ...6789 | Card and bank account, two buttons (Buy with card, Buy with account): each button's `credentialQuery` holds only its own query, so the sheet lists only that instrument. Cards are $2.00 cheaper |
 
 Fallback 4a follows the spec's "No matching instrument behavior" literally, and adds nothing to it. DCPM is the only method in the `PaymentRequest`, so the method still appears and its sheet is still presented, showing no available instruments. The user can only cancel: the sheet has no Pay button, and Cancel rejects `show()` with an `AbortError`, exactly as for a user who had several matching instruments and cancelled without choosing (with a single one the merchant has already had `paymentmethodchange`). The sheet uses the opportunity the spec's note describes, explaining why no instrument is available (the merchant accepts payment cards the user doesn't hold yet) and how to add one to a wallet; the spec gives no wording, so the text follows the note. How cards are added is out of scope, so the sheet offers no way to do it. The shop shows "Checkout cancelled." as for any cancellation.
 
@@ -143,14 +150,9 @@ Spec gap: the spec defines `canMakePayment()` behaviour but not `hasEnrolledInst
 
 ## Lab controls
 
-On the lab stage's panel, below the scenario. Changing a control sets up the wallets again and reloads the phone, as a scenario change does. Each party gets only the setting it acts on: the browser the authentication mode (`?auth=browser` on the phone page), the shop its fault (`?lab-fault=` on the shop's URL), the wallets how they report a cancel (in the set-up message). Definitions are in `src/shared/lab-controls.ts`.
+On the lab stage's panel, below the scenario. Changing a control sets up the wallets again and reloads the phone, as a scenario change does. Each party gets only the setting it acts on: the shop its fault (`?lab-fault=` on the shop's URL), the wallets how they report a cancel (in the set-up message). Definitions are in `src/shared/lab-controls.ts`.
 
-Who verifies the user:
-
-- Wallet verifies (default): the wallet's approval sheet, then its fingerprint prompt.
-- Browser verifies at Pay, labelled in the lab as "Spec option, mechanism not defined": spec section "Credential manager requirements" lets the wallet accept an authentication attestation from the browser when the browser collected an equivalent authentication for the same transaction, "e.g., a biometric prompt at the Pay affordance in the payment sheet". The browser shows the platform's fingerprint prompt when the user taps Pay, before `paymentauthorize` fires; cancelling it leaves the sheet ready. Once the signed request passes the browser's checks, the browser signs an attestation bound to it and passes it with the request. The wallet skips its own fingerprint prompt only if it verifies the attestation: signed by the browser it trusts, bound to the current request (hash of the request JWS), for this wallet, merchant origin, card and amount, with a fingerprint, at most 120 seconds old. Otherwise it falls back to its own prompt, as the spec requires.
-- The spec's open issue "User-agent authentication attestation" notes that the Digital Credentials API defines no way to convey an attestation or to establish trust in the browser. The lab's stand-ins: the attestation is a JWS of type `dcpm-lab-ua-auth+jwt` (`src/shared/ua-attestation.ts`), signed with a non-extractable key on the browser's origin, and a wallet learns that key when it synchronizes its instrument records with the browser.
-- The number of confirmations is the same either way (Pay, the wallet's Confirm, one fingerprint): only where the fingerprint is taken moves. The wallet keeps its approval sheet because the spec makes the credential manager's ceremony "the authoritative consent moment for what is released". Note the tension this exposes: the same sentence says that ceremony shows the claims "before the user authenticates", while with browser authentication the user authenticates first.
+The wallet always verifies the user itself: its approval sheet, then its fingerprint prompt. A second mode, "Browser verifies at Pay" (the DCPM draft's user-agent authentication attestation), was built and removed on 2026-12-21 because it confused more than it explained; the FIDO Transaction Context (section 5.1.4) also forbids relying on an authentication made before the wallet got the request.
 
 What goes wrong (one at a time):
 

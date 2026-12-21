@@ -10,28 +10,28 @@ import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
-const only = (process.argv[4] ?? "1,2,3,4,2c,5a-card,5a-bank,5b-card,5b-bank,browser-auth,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
+const only = (process.argv[4] ?? "1,2,3,4,2c,5a-card,5a-bank,5b-card,5b-bank,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
-const BLUE_DEBIT = { wallet: "yellow-wallet", id: "card-blue-debit-4444", credentialId: "urn:uuid:6f1c2a9e-4b7d-4a51-9c3e-2d8f5b0a7e14", kind: "card", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
-const PURPLE_YELLOW = { wallet: "yellow-wallet", id: "card-purple-credit-1111", credentialId: "urn:uuid:c83d5f07-1e92-4b6a-a4d8-7f20b9e361cb", kind: "card", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
+const BLUE_DEBIT = { wallet: "yellow-wallet", id: "card-blue-debit-4444", cardId: "urn:uuid:0b7e4d12-95a3-4f68-8c21-6a4d9e1f3b57", kind: "card", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
+const PURPLE_YELLOW = { wallet: "yellow-wallet", id: "card-purple-credit-1111", cardId: "urn:uuid:e2a96c48-3d1b-4c70-b5f9-18d7a0c4629e", kind: "card", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
 const PURPLE_ORANGE = { ...PURPLE_YELLOW, wallet: "orange-wallet" };
-const CHECKING = { wallet: "yellow-wallet", id: "bank-chk-6789", kind: "bank", bank: "Blue Bank", accountType: "checking", last4: "6789" };
+const CHECKING = { wallet: "blue-bank", id: "bank-chk-6789", kind: "bank", bank: "Blue Bank", accountType: "checking", last4: "6789" };
 
 /** What the merchant learns about each kind at paymentmethodchange, and the claims it asks for. */
 const QUERY_ID = { card: "card", bank: "bank" };
 const expectedMetadata = (i) => (i.kind === "card" ? { fundingType: i.fundingType, instrumentType: "card" } : { instrumentType: "bank-transfer", accountType: i.accountType });
-const expectedDisclosed = (i) => (i.kind === "card" ? { credential_id: i.credentialId } : { bank: i.bank, last4: i.last4 });
+const expectedDisclosed = (i) => (i.kind === "card" ? { card_id: i.cardId, network: "demonet" } : { bank: i.bank, last4: i.last4 });
 /** Same keys and values, in any order. */
 const sorted = (o) => Object.entries(o ?? {}).sort(([x], [y]) => x.localeCompare(y));
 const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
-const keptBack = (i) => (i.kind === "card" ? "network" : "account_type, art");
+const keptBack = (i) => (i.kind === "card" ? "credential_id" : "account_type, art");
 
 /**
  * Test cases: the scenario, how many cards the sheet lists, and the cards the
  * test taps in order (the last one pays); a sheet with one instrument selects it
- * itself and has nothing to tap. With no taps, the user cancels the sheet. Lab controls: auth (who verifies the user) and fault; `after` says
+ * itself and has nothing to tap. With no taps, the user cancels the sheet. Lab controls: fault; `after` says
  * what happens once the user taps Pay, if not a payment.
  */
 const CASES = {
@@ -48,7 +48,6 @@ const CASES = {
 	"5b-card": { scenario: "5b", button: "card", listed: 1, taps: [BLUE_DEBIT], total: "20.50" },
 	"5b-bank": { scenario: "5b", button: "bank", listed: 1, taps: [CHECKING], total: "22.50" },
 	// Lab controls.
-	"browser-auth": { scenario: "1", listed: 1, taps: [BLUE_DEBIT], auth: "browser" },
 	decline: { scenario: "1", listed: 1, taps: [BLUE_DEBIT], fault: "decline", after: "declined" },
 	amount: { scenario: "1", listed: 1, taps: [BLUE_DEBIT], fault: "amount", after: "security-error" },
 	"wallet-cancel": { scenario: "1", listed: 1, taps: [BLUE_DEBIT], after: "wallet-cancel" },
@@ -89,12 +88,11 @@ async function inspectorSteps(page) {
 }
 
 /** The steps a paying checkout reports, with one methodchange/update pair per card tapped. */
-function payingSteps(taps, browserAuth = false) {
+function payingSteps(taps) {
 	return [
 		"pr.created",
 		"sheet.opened",
 		...taps.flatMap(() => ["methodchange", "update"]),
-		...(browserAuth ? ["ua.authenticated"] : []),
 		"authorize",
 		"sign",
 		"signed",
@@ -102,7 +100,6 @@ function payingSteps(taps, browserAuth = false) {
 		"validated",
 		"invoke",
 		"wallet.verified",
-		...(browserAuth ? ["wallet.attestation"] : []),
 		"wallet.approved",
 		"wallet.presented",
 		"wallet.response",
@@ -154,7 +151,6 @@ async function run(id, page) {
 
 	const url = new URL(labUrl);
 	url.searchParams.set("scenario", scenario.scenario);
-	url.searchParams.set("auth", scenario.auth ?? "wallet");
 	url.searchParams.set("fault", scenario.fault ?? "none");
 	await page.goto(url.href, { waitUntil: "networkidle0" });
 	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser.") && u.pathname === "/");
@@ -202,31 +198,17 @@ async function run(id, page) {
 	await phone.click('[data-key="pay"]');
 	if (scenario.after) return afterPay(id, scenario, page, phone, shop, fail, shot);
 
-	if (scenario.auth === "browser") {
-		// The browser's own fingerprint prompt, at Pay.
-		await phone.waitForSelector(".biometric .fingerprint");
-		await settled(phone);
-		await shot("browser-fingerprint");
-		await phone.click(".biometric .fingerprint");
-	}
-
 	const paying = scenario.taps.at(-1);
 	const wallet = await frameAt(page, (u) => u.pathname.startsWith("/present/"));
 	if (!new URL(wallet.url()).hostname.startsWith(`${paying.wallet}.`)) fail(`the request went to ${wallet.url()}, expected ${paying.wallet}`);
 	await wallet.waitForSelector('[data-action="confirm"]', { timeout: 15_000 });
 	await settled(wallet);
 	await shot("wallet-approval");
-	if (scenario.auth === "browser") {
-		// The wallet verified the browser's attestation: it shows so, and asks for no fingerprint.
-		if (!(await wallet.$(".verified-by"))) fail("the wallet does not say the browser verified the user");
-		await wallet.click('[data-action="confirm"]');
-	} else {
-		await wallet.click('[data-action="confirm"]');
-		await wallet.waitForSelector(".fingerprint");
-		await settled(wallet);
-		await shot("wallet-fingerprint");
-		await wallet.click(".fingerprint");
-	}
+	await wallet.click('[data-action="confirm"]');
+	await wallet.waitForSelector(".fingerprint");
+	await settled(wallet);
+	await shot("wallet-fingerprint");
+	await wallet.click(".fingerprint");
 
 	await shop.waitForFunction(() => document.getElementById("result")?.textContent?.length > 0, { timeout: 20_000 });
 	await new Promise((r) => setTimeout(r, 1500));
@@ -263,10 +245,10 @@ async function run(id, page) {
 	// The inspector: every step, in order, filed under the right lanes.
 	await page.waitForFunction(() => document.querySelector('.inspector .row[data-step="completed"]'), { timeout: 5_000 }).catch(() => {});
 	const steps = await inspectorSteps(page);
-	const expected = payingSteps(scenario.taps, scenario.auth === "browser");
+	const expected = payingSteps(scenario.taps);
 	if (steps.join() !== expected.join()) fail(`inspector shows ${steps.join(" -> ")}\n  expected ${expected.join(" -> ")}`);
 	const walletLane = await page.$eval('.inspector [data-lane="wallet"]', (el) => el.textContent);
-	const walletName = paying.wallet === "yellow-wallet" ? "Yellow Wallet" : "Orange Wallet";
+	const walletName = { "yellow-wallet": "Yellow Wallet", "orange-wallet": "Orange Wallet", "blue-bank": "Blue Bank" }[paying.wallet];
 	if (walletLane !== walletName) fail(`inspector's wallet lane is "${walletLane}", expected ${walletName}`);
 	await page.click('.inspector .row[data-step="server.verified"]');
 	const verifiedDetails = await page.$eval(".inspector .details", (el) => el.textContent);
