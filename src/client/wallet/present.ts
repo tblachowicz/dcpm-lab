@@ -8,6 +8,7 @@ import type { Amount } from "../../shared/checkout.ts";
 import type { PresentRequest, WalletToBrowser } from "../../shared/protocol.ts";
 import { decodeDisclosure, presentSdJwt, splitSdJwt } from "../../shared/sd-jwt.ts";
 import { trace } from "../trace.ts";
+import { walletIconSvg } from "../../shared/wallet-icons.ts";
 import { originFor } from "../../shared/sites.ts";
 import { artOf, instrumentName, VCT_FOR_KIND, type Instrument } from "../../shared/wallets.ts";
 import { credentialFor, type HeldCredential } from "./credentials.ts";
@@ -68,7 +69,7 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 		browserAuthenticated = check.ok;
 		trace("wallet.attestation", check.ok ? { ok: true, attestation: present.uaAttestation } : { ok: false, reason: check.reason, attestation: present.uaAttestation });
 	}
-	const approved = (await showConsent(verified, instrument, present.origin, browserAuthenticated)) && (browserAuthenticated || (await showFingerprint(verified, present.origin)));
+	const approved = (await showConsent(verified, instrument, browserAuthenticated)) && (browserAuthenticated || (await showFingerprint(verified)));
 	if (!approved) {
 		// OpenID4VP lets a wallet report the user declining as an access_denied
 		// error response; by default this wallet cancels the ceremony instead.
@@ -90,11 +91,6 @@ async function run(present: PresentRequest, port: MessagePort): Promise<void> {
 	trace("wallet.response", { response });
 	reply({ type: "result", outcome: "credential", data: { response } });
 }
-
-const CLAIM_LABELS: Record<Instrument["kind"], Record<string, string>> = {
-	card: { bank: "Bank name", funding_type: "Debit or credit", last4: "Last 4 digits of the card number", art: "Card design" },
-	bank: { bank: "Bank name", account_type: "Account type", last4: "Last 4 digits of the account number", art: "Account design" },
-};
 
 /**
  * The response the merchant decrypts: an SD-JWT VC presentation disclosing
@@ -123,10 +119,11 @@ async function buildResponse(request: VerifiedRequest, held: HeldCredential, ori
 const money = (a: Amount) => new Intl.NumberFormat(undefined, { style: "currency", currency: a.currency }).format(Number(a.value));
 
 /** Shows one system sheet, replacing the previous one. Focus goes to the sheet, as on a touch screen; Tab reaches the buttons. */
-function sheet(content: string, className = ""): HTMLElement {
+function sheet(content: string, className = "", cancellable = true): HTMLElement {
 	const root = document.getElementById("root")!;
 	root.innerHTML = `<div class="backdrop"><div class="dialog ${className}" role="dialog" aria-modal="true" aria-labelledby="wallet-title" tabindex="-1">
-		<header><span class="app-icon" aria-hidden="true">${escapeHtml(wallet.name[0]!)}</span><span id="wallet-title">${escapeHtml(wallet.name)}</span></header>${content}</div></div>`;
+		<header><span class="app-icon" aria-hidden="true">${walletIconSvg(wallet.site)}</span><span id="wallet-title">${escapeHtml(wallet.name)}</span></header>${content}
+		${cancellable ? `<button class="close" data-action="cancel" aria-label="Cancel">${CLOSE_ICON}</button>` : ""}</div></div>`;
 	const el = root.querySelector<HTMLElement>(".dialog")!;
 	el.focus();
 	return el;
@@ -140,6 +137,7 @@ const FINGERPRINT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="n
 	<path d="M5.5 9.5a7 7 0 0 1 13 0"/><path d="M7 19.5c-1-1.6-1.5-3.4-1.5-5.5a6.5 6.5 0 0 1 13 0v.5"/>
 	<path d="M10 20.5c-.9-1.8-1.3-3.8-1.3-6a3.3 3.3 0 0 1 6.6 0c0 1.5.1 3 .7 4.5"/><path d="M12 14.5c0 2.3.6 4.4 1.8 6.3"/>
 	<path d="M6.5 5.5a9 9 0 0 1 11 0"/></g></svg>`;
+const CLOSE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M7 7l10 10M17 7 7 17"/></svg>`;
 const CHECK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m6 12.5 4 4 8-9"/></svg>`;
 
 function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
@@ -152,29 +150,23 @@ function choice(el: HTMLElement, onConfirm?: () => void): Promise<boolean> {
 }
 
 /** The approval sheet. Unless the browser already authenticated the user, the fingerprint prompt follows. */
-function showConsent(request: VerifiedRequest, instrument: Instrument, origin: string, browserAuthenticated: boolean): Promise<boolean> {
-	const shares = request.claims.map(([c]) => `<li>${escapeHtml(CLAIM_LABELS[instrument.kind][c!] ?? c!)}</li>`).join("");
+function showConsent(request: VerifiedRequest, instrument: Instrument, browserAuthenticated: boolean): Promise<boolean> {
 	const el = sheet(`
-		<p class="lead">Pay <strong>${escapeHtml(request.merchantHost)}</strong></p>
+		<p class="lead">Pay <strong>${escapeHtml(request.payeeName)}</strong></p>
 		<p class="amount">${escapeHtml(money(request.amount))}</p>
 		<div class="card">${instrumentArtSvg(artOf(instrument))}<span>${escapeHtml(instrumentName(instrument))}</span></div>
-		<div class="shares"><p>Shared with ${escapeHtml(new URL(origin).host)}:</p><ul>${shares}</ul></div>
 		${browserAuthenticated ? `<p class="verified-by">${CHECK_ICON}<span>You verified it's you in ${escapeHtml(PLATFORMS[platform].browser)} when you tapped Pay.</span></p>` : ""}
-		<footer>
-			<button class="secondary" data-action="cancel">Cancel</button>
-			<button class="primary" data-action="confirm">Continue</button>
-		</footer>`);
+		<footer><button class="primary" data-action="confirm">Confirm</button></footer>`);
 	return choice(el);
 }
 
 /** Stands in for the platform's biometric prompt. Tapping the icon is touching the sensor. */
-function showFingerprint(request: VerifiedRequest, origin: string): Promise<boolean> {
+function showFingerprint(request: VerifiedRequest): Promise<boolean> {
 	const el = sheet(`
 		<h2 class="prompt-title">Verify it's you</h2>
-		<p class="prompt-subtitle">Confirm paying ${escapeHtml(money(request.amount))} to ${escapeHtml(new URL(origin).host)}</p>
+		<p class="prompt-subtitle">Confirm paying ${escapeHtml(money(request.amount))} to ${escapeHtml(request.payeeName)}</p>
 		<button class="fingerprint" data-action="confirm" aria-label="Touch the fingerprint sensor">${FINGERPRINT_ICON}</button>
-		<p class="auth" role="status" aria-live="polite">Touch the fingerprint sensor</p>
-		<footer class="prompt-footer"><button class="text" data-action="cancel">Cancel</button></footer>`, "prompt");
+		<p class="auth" role="status" aria-live="polite">Touch the fingerprint sensor</p>`, "prompt");
 	const sensor = el.querySelector<HTMLButtonElement>(".fingerprint")!;
 	const status = el.querySelector<HTMLElement>(".auth")!;
 	return choice(el, () => {
@@ -196,6 +188,6 @@ function showRejected(reason: string): Promise<void> {
 	const el = sheet(`
 		<p class="lead">This payment request can't be trusted</p>
 		<p class="reason">${escapeHtml(reason)}</p>
-		<footer><button class="primary" data-action="confirm">Close</button></footer>`);
+		<footer><button class="primary" data-action="confirm">Close</button></footer>`, "", false);
 	return choice(el).then(() => undefined);
 }

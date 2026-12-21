@@ -184,7 +184,7 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 		}
 		// Outside the emulated phone there is no browser stand-in to draw the sheet.
 		if (window.parent === window) {
-			return Promise.reject(new DOMException("Open the shop in the dcpm-lab phone to pay.", "NotSupportedError"));
+			return Promise.reject(new DOMException("Open the shop in the DCPM Lab phone to pay.", "NotSupportedError"));
 		}
 		this.#state = "interactive";
 		trace("pr.created", { credentialQuery: this.#credentialQuery, details: this.#details });
@@ -204,7 +204,7 @@ export class DigitalCredentialPaymentRequest extends EventTarget {
 		const channel = new MessageChannel();
 		this.#port = channel.port1;
 		this.#port.onmessage = (e: MessageEvent<SheetToPage>) => void this.#onMessage(e.data);
-		const open: OpenSheet = { type: "dcpm:open-sheet", requestId: this.id, credentialQuery: this.#credentialQuery, details: this.#details };
+		const open: OpenSheet = { type: "dcpm:open-sheet", requestId: this.id, pageTitle: document.title, credentialQuery: this.#credentialQuery, details: this.#details };
 		// The target origin keeps the request from reaching anything but the browser stand-in.
 		window.parent.postMessage(open, originFor("browser", location.origin), [channel.port2]);
 	}

@@ -91,7 +91,8 @@ export async function verifyPresentation(presentation: string, expect: Expectati
 	const credential = await verifyJws(parts.issuerJwt, expect.issuerKey, SD_JWT_VC_TYP);
 	const issuerSignature = credential !== null;
 	const payload = credential ?? {};
-	const credentialType = payload.vct === expect.vct && payload._sd_alg === SD_ALG;
+	const expired = typeof payload.exp === "number" && payload.exp * 1000 < (expect.now ?? Date.now());
+	const credentialType = payload.vct === expect.vct && payload._sd_alg === SD_ALG && !expired;
 
 	// 2. Disclosures: each must match a digest the issuer signed, once.
 	const digests = Array.isArray(payload._sd) ? (payload._sd as unknown[]) : [];

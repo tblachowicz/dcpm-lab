@@ -10,28 +10,28 @@ import puppeteer from "puppeteer-core";
 
 const labUrl = process.argv[2] ?? "http://dcpm-lab.localhost:5173/";
 const shots = process.argv[3] || undefined;
-const only = (process.argv[4] ?? "1,2,3,4,1c,5a-card,5a-bank,5b-card,5b-bank,browser-auth,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
+const only = (process.argv[4] ?? "1,2,3,4,2c,5a-card,5a-bank,5b-card,5b-bank,browser-auth,decline,amount,wallet-cancel,access-denied,timeout,home").split(",");
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (shots) mkdirSync(shots, { recursive: true });
 
-const BLUE_DEBIT = { wallet: "yellow-wallet", id: "card-blue-debit-4444", kind: "card", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
-const PURPLE_YELLOW = { wallet: "yellow-wallet", id: "card-purple-credit-1111", kind: "card", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
+const BLUE_DEBIT = { wallet: "yellow-wallet", id: "card-blue-debit-4444", credentialId: "urn:uuid:6f1c2a9e-4b7d-4a51-9c3e-2d8f5b0a7e14", kind: "card", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
+const PURPLE_YELLOW = { wallet: "yellow-wallet", id: "card-purple-credit-1111", credentialId: "urn:uuid:c83d5f07-1e92-4b6a-a4d8-7f20b9e361cb", kind: "card", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
 const PURPLE_ORANGE = { ...PURPLE_YELLOW, wallet: "orange-wallet" };
 const CHECKING = { wallet: "yellow-wallet", id: "bank-chk-6789", kind: "bank", bank: "Blue Bank", accountType: "checking", last4: "6789" };
 
 /** What the merchant learns about each kind at paymentmethodchange, and the claims it asks for. */
 const QUERY_ID = { card: "card", bank: "bank" };
 const expectedMetadata = (i) => (i.kind === "card" ? { fundingType: i.fundingType, instrumentType: "card" } : { instrumentType: "bank-transfer", accountType: i.accountType });
-const expectedDisclosed = (i) => (i.kind === "card" ? { bank: i.bank, last4: i.last4 } : { bank: i.bank, last4: i.last4 });
+const expectedDisclosed = (i) => (i.kind === "card" ? { credential_id: i.credentialId } : { bank: i.bank, last4: i.last4 });
 /** Same keys and values, in any order. */
 const sorted = (o) => Object.entries(o ?? {}).sort(([x], [y]) => x.localeCompare(y));
 const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
-const keptBack = (i) => (i.kind === "card" ? "funding_type, art" : "account_type, art");
+const keptBack = (i) => (i.kind === "card" ? "network" : "account_type, art");
 
 /**
  * Test cases: the scenario, how many cards the sheet lists, and the cards the
- * test taps in order (the last one pays). With no taps, the user cancels the
- * sheet. Lab controls: auth (who verifies the user) and fault; `after` says
+ * test taps in order (the last one pays); a sheet with one instrument selects it
+ * itself and has nothing to tap. With no taps, the user cancels the sheet. Lab controls: auth (who verifies the user) and fault; `after` says
  * what happens once the user taps Pay, if not a payment.
  */
 const CASES = {
@@ -40,8 +40,8 @@ const CASES = {
 	3: { scenario: "3", listed: 2, taps: [PURPLE_ORANGE] },
 	// No matching card: the empty sheet, where the user can only cancel.
 	4: { scenario: "4", listed: 0, taps: [] },
-	// Cards, but the user cancels: the merchant must see exactly what it sees in case 4.
-	"1c": { scenario: "1", listed: 1, taps: [] },
+	// Cards, but the user cancels without choosing: the merchant must see exactly what it sees in case 4.
+	"2c": { scenario: "2", listed: 2, taps: [] },
 	// Card and bank account. Cards are $2.00 cheaper; the total follows the last tap.
 	"5a-card": { scenario: "5a", listed: 2, taps: [BLUE_DEBIT], total: "20.50" },
 	"5a-bank": { scenario: "5a", listed: 2, taps: [BLUE_DEBIT, CHECKING], total: "22.50" },
@@ -127,23 +127,20 @@ async function merchantConsole(shop) {
 	return entries.reverse().map((e) => ({ title: e.title, detail: e.detail ? JSON.parse(e.detail) : undefined }));
 }
 
-/** The title link goes home and starts over with the defaults. */
+/** The title refreshes the page, keeping the scenario and lab controls. */
 async function home(page) {
 	const fail = (message) => problems.push(`case home: ${message}`);
 	const url = new URL(labUrl);
 	url.searchParams.set("scenario", "3");
-	url.searchParams.set("auth", "browser");
-	url.searchParams.set("fault", "decline");
 	await page.goto(url.href, { waitUntil: "networkidle0" });
 	await page.waitForSelector(".panel .home");
+	const title = await page.$eval(".panel .home", (el) => el.textContent);
+	if (title !== "DCPM Lab" || (await page.title()) !== "DCPM Lab") fail(`title is "${title}" / "${await page.title()}"`);
+	await page.evaluate(() => (window.stale = true));
 	await Promise.all([page.waitForNavigation({ waitUntil: "networkidle0" }), page.click(".panel .home")]);
-	if (new URL(page.url()).pathname !== "/" || new URL(page.url()).search !== "") fail(`went to ${page.url()}`);
-	const checked = await page.$$eval('[aria-checked="true"]', (els) => els.map((e) => e.value));
-	const fault = await page.$eval(".faults", (el) => el.value);
-	if (checked.join() !== "android,1,wallet" || fault !== "none") fail(`stage starts with ${checked.join()} and fault ${fault}`);
-	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
-	if (new URL(shop.url()).search !== "") fail(`shop loaded with ${shop.url()}`);
-	console.log(`Case home: ${checked.join()}, fault ${fault}`);
+	if (await page.evaluate(() => window.stale)) fail("the page did not reload");
+	if (new URL(page.url()).searchParams.get("scenario") !== "3") fail(`reloaded as ${page.url()}`);
+	console.log(`Case home: ${title} reloads ${new URL(page.url()).search}`);
 }
 
 async function run(id, page) {
@@ -169,9 +166,13 @@ async function run(id, page) {
 
 	await phone.waitForSelector(".sheet");
 	await settled(phone);
-	const listed = await phone.$$eval("input[name=instrument]", (inputs) => inputs.map((i) => i.dataset.key));
+	const listed = await phone.$$eval(".sheet [data-instrument]", (rows) => rows.map((r) => r.dataset.instrument));
 	if (listed.length !== scenario.listed) fail(`sheet lists ${listed.length} cards, expected ${scenario.listed}`);
 	await shot("sheet-open");
+	// One instrument is shown as it is, with nothing to choose.
+	const radios = (await phone.$$("input[name=instrument]")).length;
+	if (radios !== (scenario.listed > 1 ? scenario.listed : 0)) fail(`${radios} radio buttons for ${scenario.listed} instruments`);
+	if (scenario.listed === 1) await phone.waitForSelector('[data-key="pay"]:not([disabled])');
 
 	if (scenario.taps.length === 0) {
 		if (scenario.listed === 0) {
@@ -188,12 +189,13 @@ async function run(id, page) {
 		if (!log.some((e) => e.title === "show() rejected: AbortError")) fail("show() did not reject with AbortError");
 		cancelled[id] = log;
 		const steps = await inspectorSteps(page);
-		if (steps.join() !== "pr.created,sheet.opened,rejected") fail(`inspector shows ${steps.join(" -> ")}`);
+		const selection = scenario.listed === 1 ? "methodchange,update," : "";
+		if (steps.join() !== `pr.created,sheet.opened,${selection}rejected`) fail(`inspector shows ${steps.join(" -> ")}`);
 		return;
 	}
 
-	for (const card of scenario.taps) {
-		await phone.click(`label.instrument:has([data-key="instrument-${card.wallet}-${card.id}"])`);
+	for (const card of scenario.listed > 1 ? scenario.taps : []) {
+		await phone.click(`label.instrument[data-instrument="instrument-${card.wallet}-${card.id}"]`);
 		await phone.waitForSelector('[data-key="pay"]:not([disabled])');
 	}
 	await shot("card-selected");
@@ -364,8 +366,8 @@ try {
 	}
 	// Spec failure table: "no instrument matches and the user cancels the empty
 	// sheet" and "the user cancels" are indistinguishable to the merchant.
-	if (cancelled["4"] && cancelled["1c"] && JSON.stringify(cancelled["4"]) !== JSON.stringify(cancelled["1c"])) {
-		problems.push(`the merchant can tell "no card" from "cancelled":\n${JSON.stringify(cancelled["4"])}\n${JSON.stringify(cancelled["1c"])}`);
+	if (cancelled["4"] && cancelled["2c"] && JSON.stringify(cancelled["4"]) !== JSON.stringify(cancelled["2c"])) {
+		problems.push(`the merchant can tell "no card" from "cancelled":\n${JSON.stringify(cancelled["4"])}\n${JSON.stringify(cancelled["2c"])}`);
 	}
 	// Spec: a cancelled wallet ceremony and an OpenID4VP access_denied answer look the same to the merchant.
 	if (cancelled["wallet-cancel"] && cancelled["access-denied"] && comparable(cancelled["wallet-cancel"]) !== comparable(cancelled["access-denied"])) {

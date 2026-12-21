@@ -163,13 +163,6 @@ for (const s of Object.values(SCENARIOS)) {
 	scenarioChoices.append(button);
 }
 
-// The title goes home and starts over: the remembered scenario and lab controls
-// are forgotten, so the stage loads with the defaults, sets up the wallets
-// again and opens a fresh phone with an empty inspector.
-document.querySelector(".home")!.addEventListener("click", () => {
-	for (const key of [SCENARIO_KEY, AUTH_KEY, FAULT_KEY]) localStorage.removeItem(key);
-});
-
 for (const [id, mode] of Object.entries(AUTH_MODES) as [AuthMode, (typeof AUTH_MODES)[AuthMode]][]) {
 	const button = document.createElement("button");
 	button.type = "button";

@@ -2,8 +2,9 @@
 // "validate the signed request" steps. The browser reads the JWS payload but
 // does not verify the signature: the credential manager does that.
 import { base64url } from "jose";
-import { TRANSACTION_DATA_TYPE, type Amount } from "../../shared/checkout.ts";
+import type { Amount } from "../../shared/checkout.ts";
 import type { DigitalCredentialSignedRequest, SerializedError } from "../../shared/protocol.ts";
+import { TRANSACTION_DATA_TYPE } from "../../shared/transaction-data.ts";
 
 export const SUPPORTED_PROTOCOLS = ["openid4vp-v1-signed", "openid4vp-v1-multisigned", "org-iso-mdoc"];
 

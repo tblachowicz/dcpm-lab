@@ -39,6 +39,8 @@ export interface SerializedError {
 export interface OpenSheet {
 	type: "dcpm:open-sheet";
 	requestId: string;
+	/** The title of the merchant's page: the name the sheet shows for the merchant. */
+	pageTitle: string;
 	credentialQuery: unknown;
 	details: SheetDetails;
 }

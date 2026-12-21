@@ -1,4 +1,5 @@
-// Generated instrument art. Generic on purpose: names as text, no logos.
+// Generated instrument art. Cards name their fictional bank as text; a bank
+// account is that bank's logo alone.
 import { ACCOUNT_TYPE_NAMES, FUNDING_TYPE_NAMES, type FundingType, type InstrumentArt } from "./wallets.ts";
 
 /** Each issuing bank has its colour, named in the bank's name. */
@@ -23,23 +24,18 @@ export function cardArtSvg(bank: string, fundingType: FundingType, last4: string
 </svg>`;
 }
 
-/** Pale background for a bank's account tile, so an account does not look like a card. */
-const TINT: Record<string, string> = {
-	"Blue Bank": "#e8f0fc",
-	"Purple Bank": "#f1e9f8",
+/** The app icons of the Blue Bank and Purple Bank apps of the pda-dpc-poc project. */
+const LOGO_COLOUR: Record<string, string> = {
+	"Blue Bank": "#0a5ed9",
+	"Purple Bank": "#7333bf",
 };
 
-/** A bank account: a generic bank icon in the bank's colour on a pale tile, with its name, the account type and the last four digits. */
+/** A bank account: the bank's square logo, centred on a transparent image with a card's proportions. */
 export function bankArtSvg(bank: string, accountType: keyof typeof ACCOUNT_TYPE_NAMES, last4: string): string {
-	const [colour] = PALETTE[bank] ?? FALLBACK;
-	const tint = TINT[bank] ?? "#eceef2";
+	const colour = LOGO_COLOUR[bank] ?? FALLBACK[0];
 	const name = bank.replace(/[<>&"]/g, "");
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" role="img" aria-label="${name} ${ACCOUNT_TYPE_NAMES[accountType].toLowerCase()} account ending in ${last4}">
-<rect x="1.5" y="1.5" width="317" height="197" rx="16" fill="${tint}" stroke="${colour}" stroke-width="3"/>
-<g transform="translate(22 38) scale(5.5)" fill="${colour}"><path d="M12 2 2 8v1.5h20V8z"/><rect x="4" y="11" width="3" height="7"/><rect x="10.5" y="11" width="3" height="7"/><rect x="17" y="11" width="3" height="7"/><rect x="2" y="19.5" width="20" height="2.5"/></g>
-<text x="164" y="92" fill="${colour}" font-family="system-ui, sans-serif" font-size="22" font-weight="700">${name}</text>
-<text x="164" y="118" fill="${colour}" font-family="system-ui, sans-serif" font-size="18">${ACCOUNT_TYPE_NAMES[accountType]}</text>
-<text x="164" y="146" fill="${colour}" font-family="ui-monospace, Menlo, monospace" font-size="16" letter-spacing="1">•••• ${last4}</text>
+<g transform="translate(60 0) scale(0.1953125)"><rect width="1024" height="1024" rx="230" fill="${colour}"/><path fill="#fff" d="M192 364 512 174l320 190zM212 384h600v50H212zM252 464h70v260h-70zM402 464h70v260h-70zM552 464h70v260h-70zM702 464h70v260h-70zM212 754h600v50H212z"/></g>
 </svg>`;
 }
 

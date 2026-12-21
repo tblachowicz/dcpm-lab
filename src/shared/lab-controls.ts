@@ -12,14 +12,14 @@ export const AUTH_MODES: Record<AuthMode, { title: string; note?: string; detail
 		title: "Browser verifies at Pay",
 		note: "Spec option, mechanism not defined",
 		detail:
-			"Spec option, mechanism not defined. The spec lets a wallet accept an authentication attestation from the browser, e.g. after a fingerprint prompt at Pay, but its open issue \"User-agent authentication attestation\" notes that no mechanism exists to convey or trust one. The attestation format, and how the wallet comes to trust the browser, are the lab's own. Here the browser asks for your fingerprint when you tap Pay; the wallet still shows what it will share, and skips its own fingerprint prompt only if it can verify the attestation.",
+			"Spec option, mechanism not defined. The spec lets a wallet accept an authentication attestation from the browser, e.g. after a fingerprint prompt at Pay, but its open issue \"User-agent authentication attestation\" notes that no mechanism exists to convey or trust one. The attestation format, and how the wallet comes to trust the browser, are the lab's own. Here the browser asks for your fingerprint when you tap Pay; the wallet still asks you to confirm, and skips its own fingerprint prompt only if it can verify the attestation.",
 	},
 };
 
 export type Fault = "none" | "decline" | "timeout" | "amount" | "access-denied";
 
 export const FAULTS: Record<Fault, { title: string; detail: string }> = {
-	none: { title: "Nothing", detail: "The payment goes through. You can still cancel in the sheet or in the wallet." },
+	none: { title: "Nothing", detail: "The payment goes through. You can still cancel with the X in the sheet or in the wallet." },
 	decline: {
 		title: "Merchant declines",
 		detail: "The shop calls decline() when you tap Pay. The sheet shows the shop's reason and returns to ready, so you can try again.",
@@ -34,7 +34,7 @@ export const FAULTS: Record<Fault, { title: string; detail: string }> = {
 	},
 	"access-denied": {
 		title: "Wallet answers access_denied",
-		detail: "Tap Cancel in the wallet: it answers with an OpenID4VP access_denied error instead of cancelling its ceremony. The browser treats both alike, and the shop cannot tell them apart.",
+		detail: "Tap the X in the wallet: it answers with an OpenID4VP access_denied error instead of cancelling its ceremony. The browser treats both alike, and the shop cannot tell them apart.",
 	},
 };
 

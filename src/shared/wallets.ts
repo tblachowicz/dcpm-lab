@@ -23,6 +23,8 @@ export interface Card {
 	kind: "card";
 	/** Wallet-scoped instrument id. Never shown to the merchant. */
 	id: string;
+	/** The DPC `credential_id` the issuer assigned; unlike `id`, the merchant sees it. */
+	credentialId: string;
 	/** The issuing bank, shown as text. */
 	bank: string;
 	fundingType: FundingType;
@@ -41,7 +43,7 @@ export interface BankAccount {
 export type Instrument = Card | BankAccount;
 
 /** What the sheet and wallet draw: the instrument without its id. */
-export type InstrumentArt = Omit<Card, "id"> | Omit<BankAccount, "id">;
+export type InstrumentArt = Omit<Card, "id" | "credentialId"> | Omit<BankAccount, "id">;
 
 export const FUNDING_TYPE_NAMES: Record<FundingType, string> = { debit: "Debit", credit: "Credit" };
 export const ACCOUNT_TYPE_NAMES: Record<AccountType, string> = { checking: "Checking", savings: "Savings" };
@@ -54,8 +56,8 @@ export function instrumentName(i: InstrumentArt): string {
 /** The credential type that backs each kind of instrument. */
 export const VCT_FOR_KIND: Record<Instrument["kind"], string> = { card: PAYMENT_CARD_VCT, bank: BANK_ACCOUNT_VCT };
 
-const BLUE_DEBIT: Card = { kind: "card", id: "card-blue-debit-4444", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
-const PURPLE_CREDIT: Card = { kind: "card", id: "card-purple-credit-1111", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
+const BLUE_DEBIT: Card = { kind: "card", id: "card-blue-debit-4444", credentialId: "urn:uuid:6f1c2a9e-4b7d-4a51-9c3e-2d8f5b0a7e14", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
+const PURPLE_CREDIT: Card = { kind: "card", id: "card-purple-credit-1111", credentialId: "urn:uuid:c83d5f07-1e92-4b6a-a4d8-7f20b9e361cb", bank: "Purple Bank", fundingType: "credit", last4: "1111" };
 const CHECKING: BankAccount = { kind: "bank", id: "bank-chk-6789", bank: "Blue Bank", accountType: "checking", last4: "6789" };
 
 /** Every instrument in the lab. The demo issuer issues credentials for these only. */
@@ -100,7 +102,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 	"4": {
 		id: "4",
 		title: "No cards",
-		shows: "No matching card. As the spec requires, the sheet still appears, showing no cards; the user can only cancel, which rejects show() with AbortError, exactly as for a user who has cards and cancels. The sheet explains why and how to add a card.",
+		shows: "No matching card. As the spec requires, the sheet still appears, showing no cards; the user can only cancel, which rejects show() with AbortError, as for a user who has several cards and cancels without choosing one. (With a single card the browser selects it itself, so the merchant does learn there is one.) The sheet explains why and how to add a card.",
 		instruments: { "yellow-wallet": [], "orange-wallet": [] },
 		checkout: "card",
 	},
@@ -143,7 +145,11 @@ export interface InstrumentRecord {
 }
 
 export function artOf(instrument: Instrument): InstrumentArt {
-	const { id: _id, ...art } = instrument;
+	if (instrument.kind === "bank") {
+		const { id: _id, ...art } = instrument;
+		return art;
+	}
+	const { id: _id, credentialId: _credentialId, ...art } = instrument;
 	return art;
 }
 

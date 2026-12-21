@@ -19,6 +19,7 @@ import { PLATFORMS, type Platform } from "../../shared/platforms.ts";
 import { attest } from "./attestation.ts";
 import { originFor } from "../../shared/sites.ts";
 import { WALLETS, type InstrumentRecord } from "../../shared/wallets.ts";
+import { svgDataUrl, walletIconSvg } from "../../shared/wallet-icons.ts";
 import { matchingQueryId, matchingRecords, metadataFor } from "./instruments.ts";
 import { trace } from "../trace.ts";
 import { validateSignedRequest } from "./validate.ts";
@@ -31,6 +32,8 @@ type State = "ACTIVE" | "AWAITING_PRICE_UPDATE" | "READY" | "AUTHORIZING" | "AUT
 interface Session {
 	port: MessagePort;
 	merchantOrigin: string;
+	/** What the sheet calls the merchant: its page's title, or its host if it has none. */
+	merchantName: string;
 	credentialQuery: unknown;
 	details: SheetDetails;
 	instruments: InstrumentRecord[];
@@ -75,6 +78,7 @@ function onOpen(event: MessageEvent<OpenSheet>): void {
 	session = {
 		port,
 		merchantOrigin: event.origin,
+		merchantName: String(event.data.pageTitle ?? "").trim().slice(0, 60) || new URL(event.origin).host,
 		credentialQuery: event.data.credentialQuery,
 		details: event.data.details,
 		instruments: matchingRecords(event.data.credentialQuery),
@@ -90,6 +94,9 @@ function onOpen(event: MessageEvent<OpenSheet>): void {
 	});
 	render();
 	host.root.querySelector<HTMLElement>(".sheet")?.focus();
+	// With one instrument there is nothing to choose: the browser selects it, so
+	// the merchant still gets its paymentmethodchange and instrumentHandle.
+	if (session.instruments.length === 1) void selectInstrument(session.instruments[0]!);
 }
 
 function send(message: SheetToPage): void {
@@ -173,7 +180,7 @@ async function authorize(): Promise<void> {
 	let authTime: number | undefined;
 	if (host.auth === "browser") {
 		s.verifying = true;
-		const verified = await verifyUser(total, new URL(s.merchantOrigin).host);
+		const verified = await verifyUser(total, s.merchantName);
 		s.verifying = false;
 		if (session !== s) return;
 		if (!verified) {
@@ -293,7 +300,7 @@ const BROWSER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12
  * The browser's fingerprint prompt at Pay, drawn as the platform's biometric
  * prompt over the whole screen. Tapping the icon is touching the sensor.
  */
-function verifyUser(total: Amount, merchantHost: string): Promise<boolean> {
+function verifyUser(total: Amount, merchantName: string): Promise<boolean> {
 	const browserName = PLATFORMS[host.platform].browser;
 	const backdrop = h("div", { className: "biometric-backdrop" });
 	backdrop.innerHTML = `<div class="biometric" role="dialog" aria-modal="true" aria-labelledby="biometric-title" tabindex="-1">
@@ -304,7 +311,7 @@ function verifyUser(total: Amount, merchantHost: string): Promise<boolean> {
 		<p class="auth" role="status" aria-live="polite">Touch the fingerprint sensor</p>
 		<footer><button class="text" data-action="cancel">Cancel</button></footer>
 	</div>`;
-	backdrop.querySelector(".subtitle")!.textContent = `Confirm paying ${money(total)} to ${merchantHost}`;
+	backdrop.querySelector(".subtitle")!.textContent = `Confirm paying ${money(total)} to ${merchantName}`;
 	host.systemLayer.append(backdrop);
 	const dialog = backdrop.querySelector<HTMLElement>(".biometric")!;
 	const sensor = backdrop.querySelector<HTMLButtonElement>(".fingerprint")!;
@@ -366,7 +373,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEle
 	return el;
 }
 
-const LOCK_ICON = `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>`;
+const CLOSE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M7 7l10 10M17 7 7 17"/></svg>`;
 
 const STATUS: Partial<Record<State, string>> = {
 	AWAITING_PRICE_UPDATE: "Checking the price with the merchant…",
@@ -392,26 +399,40 @@ function render(): void {
 		h("div", { className: "line total", "aria-live": "polite" }, h("span", {}, s.details.total.label), h("strong", {}, money(s.details.total.amount))),
 	);
 
+	// What one instrument shows, whether it can be chosen or is the only one.
+	const describe = (r: InstrumentRecord) => [
+		h("img", { className: "art", src: artUrl(r), alt: "", width: 52, height: 33 }),
+		h(
+			"span",
+			{ className: "names" },
+			h("span", { className: "name" }, r.displayName),
+			h("span", { className: "wallet" }, h("img", { src: svgDataUrl(walletIconSvg(r.wallet)), alt: "", width: 16, height: 16 }), WALLETS[r.wallet].name),
+		),
+	];
+	const key = (r: InstrumentRecord) => `instrument-${r.wallet}-${r.instrumentId}`;
+	const [only] = s.instruments;
+
 	const instruments = s.instruments.length
 		? h(
 				"fieldset",
 				{ className: "instruments", disabled: busy },
 				h("legend", {}, "Pay with"),
-				...s.instruments.map((r) =>
-					h(
-						"label",
-						{ className: "instrument" },
-						h("input", {
-							type: "radio",
-							name: "instrument",
-							checked: s.selected?.instrument === r,
-							onchange: () => void selectInstrument(r),
-							"data-key": `instrument-${r.wallet}-${r.instrumentId}`,
-						}),
-						h("img", { src: artUrl(r), alt: "", width: 52, height: 33 }),
-						h("span", { className: "names" }, h("span", { className: "name" }, r.displayName), h("span", { className: "wallet" }, WALLETS[r.wallet].name)),
-					),
-				),
+				...(s.instruments.length === 1
+					? [h("div", { className: "instrument only", "data-instrument": key(only!) }, ...describe(only!))]
+					: s.instruments.map((r) =>
+							h(
+								"label",
+								{ className: "instrument", "data-instrument": key(r) },
+								h("input", {
+									type: "radio",
+									name: "instrument",
+									checked: s.selected?.instrument === r,
+									onchange: () => void selectInstrument(r),
+									"data-key": key(r),
+								}),
+								...describe(r),
+							),
+						)),
 			)
 		: h(
 				"section",
@@ -420,7 +441,7 @@ function render(): void {
 				// note suggests explaining why (the merchant accepts payment credentials
 				// the user doesn't hold yet) and how to add one to a credential manager.
 				h("h2", {}, "No cards available"),
-				h("p", {}, `${new URL(s.merchantOrigin).host} accepts payment cards you don't hold yet.`),
+				h("p", {}, `${s.merchantName} accepts payment cards you don't hold yet.`),
 				h("p", {}, "To pay this way, add a card to a wallet on this phone, then start checkout again."),
 			);
 
@@ -438,19 +459,14 @@ function render(): void {
 		h(
 			"header",
 			{},
-			h("div", {}, h("h1", { id: "sheet-title" }, "Payment"), h("div", { className: "origin" }, h("span", { className: "lock", "aria-hidden": "true", innerHTML: LOCK_ICON }), new URL(s.merchantOrigin).host)),
-			h("button", { "data-key": "close", className: "close", "aria-label": "Cancel payment", onclick: cancel, disabled: ["AUTHENTICATING", "PROCESSING", "DONE"].includes(s.state) }, "×"),
+			h("div", {}, h("h1", { id: "sheet-title" }, "Payment"), h("div", { className: "merchant" }, s.merchantName)),
+			h("button", { "data-key": "cancel", className: "close", "aria-label": "Cancel payment", innerHTML: CLOSE_ICON, onclick: cancel, disabled: ["AUTHENTICATING", "PROCESSING", "DONE"].includes(s.state) }),
 		),
 		summary,
 		instruments,
 		status,
-		h(
-			"footer",
-			{},
-			h("button", { "data-key": "cancel", className: "secondary", onclick: cancel, disabled: ["AUTHENTICATING", "PROCESSING", "DONE"].includes(s.state) }, "Cancel"),
-			// Spec: with no matching instrument "the user can only cancel".
-			s.instruments.length ? h("button", { "data-key": "pay", className: "primary", onclick: () => void authorize(), disabled: s.state !== "READY" }, "Pay") : null,
-		),
+		// Spec: with no matching instrument "the user can only cancel".
+		s.instruments.length ? h("footer", {}, h("button", { "data-key": "pay", className: "primary", onclick: () => void authorize(), disabled: s.state !== "READY" }, "Pay")) : null,
 	);
 
 	const focusKey = document.activeElement?.getAttribute("data-key") ?? null;

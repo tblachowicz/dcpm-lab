@@ -2,8 +2,14 @@
 
 export const PAYMENT_METHOD = "digital-credential-payment";
 
-/** SD-JWT VC types of the lab's credentials (invented; DCPM does not define them). */
-export const PAYMENT_CARD_VCT = "https://credentials.dcpm-lab.loft70.net/payment-card";
+/** The merchant's name, as the payee of its transaction data. */
+export const MERCHANT_NAME = "Lab Shop";
+
+/** A card is an EMVCo DPC card credential, schema 1.8. */
+export const PAYMENT_CARD_VCT = "urn:emvco:dpc:card:1";
+/** `vct#integrity` of the Type Metadata of that type (schema 1.8, section A.3.1.4). */
+export const PAYMENT_CARD_VCT_INTEGRITY = "sha256-r22ij9nQJe7M0ussz9rnPMYr5wYNr4yTIVWGpGYRA54=";
+/** EMVCo DPC covers cards only, so the bank account type is the lab's own. */
 export const BANK_ACCOUNT_VCT = "https://credentials.dcpm-lab.loft70.net/bank-account";
 
 /** The merchant's Credential Queries, one per kind of instrument it accepts. */
@@ -11,7 +17,8 @@ const CARD_QUERY = {
 	id: "card",
 	format: "dc+sd-jwt",
 	meta: { vct_values: [PAYMENT_CARD_VCT] },
-	claims: [{ path: ["bank"] }, { path: ["last4"] }],
+	// Only the credential_id: the merchant learns which credential paid, not the network or the card number.
+	claims: [{ path: ["credential_id"] }],
 };
 const BANK_QUERY = {
 	id: "bank",
@@ -58,7 +65,7 @@ export interface LineItem {
 /** The lab shop sells one thing. This is the price before an instrument is chosen. */
 export const CART: { items: LineItem[]; total: LineItem } = {
 	items: [
-		{ label: "dcpm-lab mug", amount: { currency: "USD", value: "18.00" } },
+		{ label: "DCPM Lab mug", amount: { currency: "USD", value: "18.00" } },
 		{ label: "Shipping", amount: { currency: "USD", value: "4.50" } },
 	],
 	total: { label: "Total", amount: { currency: "USD", value: "22.50" } },
@@ -97,12 +104,3 @@ export const CHECKOUT_BUTTONS: Record<CheckoutMode, CheckoutButton[]> = {
 
 export const checkoutModeFrom = (value: string | null | undefined): CheckoutMode =>
 	value === "one-button" || value === "two-buttons" ? value : "card";
-
-/** The payment transaction data entry type (spec: "Payment transaction data"). */
-export const TRANSACTION_DATA_TYPE = "digital-credential-payment";
-
-export interface PaymentTransactionData {
-	type: typeof TRANSACTION_DATA_TYPE;
-	credential_ids: string[];
-	amount: Amount;
-}

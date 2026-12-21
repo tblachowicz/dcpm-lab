@@ -2,9 +2,9 @@
 import type { DigitalCredentialMetadata } from "../../shared/protocol.ts";
 import { DEFAULT_SCENARIO, scenarioRecords, WALLET_SITES, type InstrumentRecord, type WalletSite } from "../../shared/wallets.ts";
 
-// v3: cards carry a bank and funding type instead of a network. Records saved under
-// an older key are never read again.
-const RECORDS_KEY = "dcpm-lab:instrument-records-v3";
+// v4: cards are of the EMVCo DPC type. Records saved under an older key are never
+// read again.
+const RECORDS_KEY = "dcpm-lab:instrument-records-v4";
 
 /**
  * Instrument records pre-synchronized from the credential managers (spec:

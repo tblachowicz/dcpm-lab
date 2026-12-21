@@ -128,7 +128,7 @@ const STEPS: Record<StepId, Step> = {
 		to: "shop",
 		label: () => "paymentmethodchange",
 		explain:
-			"The user chose an instrument. The merchant gets the id of the credential query it matched (\"card\" or \"bank\"), a fresh instrumentHandle and coarse metadata (funding type for a card, accountType for a bank account), so it can update the price (spec: \"Instrument selection\").",
+			"The user chose an instrument, or there is only one and the browser selected it when the sheet opened. The merchant gets the id of the credential query it matched (\"card\" or \"bank\"), a fresh instrumentHandle and coarse metadata (funding type for a card, accountType for a bank account), so it can update the price (spec: \"Instrument selection\").",
 		merchant: (d) => [
 			`type: ${d.methodDetails?.type}`,
 			`instrumentHandle: ${d.methodDetails?.instrumentHandle} (new for every selection)`,
@@ -186,7 +186,7 @@ const STEPS: Record<StepId, Step> = {
 		to: "shop",
 		label: (d) => (d.ok ? "Signed request (JWS)" : `Error ${d.status}`),
 		explain:
-			"An OpenID4VP request object signed with the merchant's key, with its certificate in x5c. It carries a fresh nonce, expected_origins, the DCQL query, the amount as transaction_data, and a one-time public key to encrypt the response to.",
+			"An OpenID4VP request object signed with the merchant's key, with its certificate in x5c. It carries a fresh nonce, expected_origins, the DCQL query, the payment as transaction_data (FIDO DPC Transaction Context: amount, payee and a new transaction_id), and a one-time public key to encrypt the response to.",
 		merchant: () => ["Everything in it: the merchant wrote it"],
 		payloads: (d) => (d.ok ? requestObject(d.answer?.data ? d.answer : undefined) : [{ label: "Answer", value: d.answer }]),
 	},
@@ -252,7 +252,7 @@ const STEPS: Record<StepId, Step> = {
 		from: "wallet",
 		label: (d) => (d.authenticatedBy === "browser" ? "User approves (verified by the browser)" : "User approves, fingerprint"),
 		explain:
-			"The wallet showed the merchant, the amount, the card and the claims to share, and the user approved. Its ceremony remains the authoritative consent moment for what is released, whoever authenticated the user.",
+			"The wallet showed the merchant, the amount and the card, and the user confirmed. Its ceremony remains the authoritative consent moment for what is released, whoever authenticated the user.",
 		wallet: (d) => [`Instrument: ${d.instrument}`, d.authenticatedBy === "browser" ? `User verified by: ${d.browserName}, at Pay` : "User verified by: the wallet's fingerprint prompt"],
 	},
 	"wallet.presented": {
@@ -291,7 +291,7 @@ const STEPS: Record<StepId, Step> = {
 		to: "shop",
 		label: (d) => `show() rejects: ${d.error?.name}`,
 		explain:
-			"The sheet closes and show() rejects. A user with no matching card who cancels gets the same AbortError as a user who cancels (spec: \"No matching instrument behavior\").",
+			"The sheet closes and show() rejects. A user with no matching card who cancels gets the same AbortError as a user who cancels (spec: \"No matching instrument behavior\"). A single instrument is selected by the browser itself, so that merchant has already had its paymentmethodchange.",
 		merchant: (d) => [`${d.error?.name}: ${d.error?.message}`],
 	},
 	complete: {

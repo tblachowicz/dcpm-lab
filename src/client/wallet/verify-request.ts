@@ -1,8 +1,9 @@
 // The wallet's checks on a signed OpenID4VP request before it shows anything
 // to the user (spec: "Credential manager requirements").
-import { base64url, compactVerify, importX509, type JWK } from "jose";
+import { compactVerify, importX509, type JWK } from "jose";
 import { MERCHANT_CERT_PEM as merchantCertPem } from "../../shared/merchant-cert.ts";
-import { TRANSACTION_DATA_TYPE, type Amount, type PaymentTransactionData } from "../../shared/checkout.ts";
+import type { Amount } from "../../shared/checkout.ts";
+import { defaultPayee, InvalidTransactionData, readTransactionData, type PaymentTransactionData } from "../../shared/transaction-data.ts";
 import type { PresentRequest } from "../../shared/protocol.ts";
 
 /**
@@ -19,6 +20,8 @@ function pemBody(pem: string): string {
 
 export interface VerifiedRequest {
 	merchantHost: string;
+	/** Who is paid, from the signed transaction data. */
+	payeeName: string;
 	clientId: string;
 	nonce: string;
 	amount: Amount;
@@ -81,18 +84,22 @@ export async function verifyRequest(present: PresentRequest, vct: string): Promi
 	const query = dcql?.credentials?.find((q) => q.format === "dc+sd-jwt" && q.meta?.vct_values?.includes(vct));
 	if (!query) reject("The request does not ask for this kind of credential.");
 
-	// 6. The amount: exactly one payment entry, equal to the total the browser showed.
+	// 6. The payment (FIDO DPC Transaction Context): one recognized element, whose
+	// amount equals the total the browser showed.
 	const transactionData = Array.isArray(params.transaction_data) ? (params.transaction_data as string[]) : [];
-	const payments = transactionData
-		.map((t) => JSON.parse(new TextDecoder().decode(base64url.decode(t))) as PaymentTransactionData)
-		.filter((t) => t.type === TRANSACTION_DATA_TYPE);
-	if (payments.length !== 1) reject("The request must carry exactly one payment amount.");
-	const amount = payments[0]!.amount;
-	if (amount.value !== present.total.value || amount.currency.toUpperCase() !== present.total.currency.toUpperCase()) {
+	let payment!: PaymentTransactionData;
+	try {
+		payment = readTransactionData(params.transaction_data);
+	} catch (e) {
+		reject(e instanceof InvalidTransactionData ? e.message : "The transaction data cannot be read.");
+	}
+	const { amount } = payment;
+	if (amount.value !== present.total.value || amount.currency !== present.total.currency.toUpperCase()) {
 		reject("The amount in the request differs from the amount shown by the browser.");
 	}
+	const payee = defaultPayee(payment.payee);
 	// The amount must be one this credential may authorize: a price for another kind of instrument does not apply.
-	if (!payments[0]!.credential_ids?.includes(query!.id)) reject("The payment amount does not apply to this credential.");
+	if (!payment.credential_ids.includes(query!.id)) reject("The payment amount does not apply to this credential.");
 
 	// 7. Where to send the encrypted response.
 	if (params.response_mode !== "dc_api.jwt") reject("The request does not ask for an encrypted response.");
@@ -102,6 +109,7 @@ export async function verifyRequest(present: PresentRequest, vct: string): Promi
 
 	return {
 		merchantHost: host,
+		payeeName: payee.name ?? new URL(payee.website!).host,
 		clientId,
 		nonce: params.nonce as string,
 		amount,

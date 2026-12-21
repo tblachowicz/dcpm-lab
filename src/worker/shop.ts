@@ -10,13 +10,13 @@ import {
 	PRICINGS,
 	QUERIES,
 	queryIdsFor,
-	TRANSACTION_DATA_TYPE,
+	MERCHANT_NAME,
 	type Offer,
-	type PaymentTransactionData,
 	type Pricing,
 	type QueryId,
 } from "../shared/checkout.ts";
 import { DEMO_ISSUER_PUBLIC_JWK } from "../shared/demo-issuer.ts";
+import { TRANSACTION_DATA_TYPE, type PaymentTransactionData } from "../shared/transaction-data.ts";
 import type { Attempt, Order, Orders } from "./orders.ts";
 import { MalformedPresentation, verifyPresentation } from "./verify-presentation.ts";
 
@@ -105,7 +105,13 @@ async function signRequest(shopOrigin: string, body: Record<string, unknown>, de
 	// Lab control "Signed amount differs": a merchant bug that signs one dollar
 	// more than the total the user sees. The browser must refuse it.
 	const signedAmount = (body.lab as { fault?: unknown } | undefined)?.fault === "amount" ? { ...price, value: (Number(price.value) + 1).toFixed(2) } : price;
-	const payment: PaymentTransactionData = { type: TRANSACTION_DATA_TYPE, credential_ids: credentialIds, amount: signedAmount };
+	const payment: PaymentTransactionData = {
+		type: TRANSACTION_DATA_TYPE,
+		credential_ids: credentialIds,
+		transaction_id: base64url.encode(crypto.getRandomValues(new Uint8Array(16))),
+		amount: signedAmount,
+		payee: { name: MERCHANT_NAME, website: `${shopOrigin}/` },
+	};
 	const transactionData = [base64url.encode(JSON.stringify(payment))];
 	const attempt: Attempt = { nonce, encryptionKey: encryptionPrivate, transactionData, amount: signedAmount, credentialIds, createdAt: Date.now() };
 	if (!(await stub.addAttempt(attempt))) return json({ error: "order_closed" }, 409);

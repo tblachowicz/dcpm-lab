@@ -1,6 +1,6 @@
 import { base64url, exportJWK, exportPKCS8, generateKeyPair, SignJWT, type JWK } from "jose";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
-import { BANK_ACCOUNT_VCT, PAYMENT_CARD_VCT } from "../src/shared/checkout.ts";
+import { BANK_ACCOUNT_VCT, PAYMENT_CARD_VCT, PAYMENT_CARD_VCT_INTEGRITY } from "../src/shared/checkout.ts";
 import { decodeDisclosure, disclosureDigest, encodeDisclosure, presentSdJwt, sha256, splitSdJwt } from "../src/shared/sd-jwt.ts";
 import { INSTRUMENTS } from "../src/shared/wallets.ts";
 import { handleWalletApi, issueCredential } from "../src/worker/issuer.ts";
@@ -9,7 +9,7 @@ import { MalformedPresentation, verifyPresentation, type Expectations } from "..
 const BLUE_DEBIT = INSTRUMENTS.find((i) => i.kind === "card")!;
 const CHECKING = INSTRUMENTS.find((i) => i.kind === "bank")!;
 const ORIGIN = "https://shop.dcpm-lab.loft70.net";
-const transactionData = [base64url.encode(JSON.stringify({ type: "digital-credential-payment", credential_ids: ["card"], amount: { currency: "USD", value: "22.50" } }))];
+const transactionData = [base64url.encode(JSON.stringify({ type: "urn:fido:dpc:payment:1", credential_ids: ["card"], amount: { currency: "USD", value: "22.50" } }))];
 const binding = { nonce: "n-0123456789abcdef", audience: `origin:${ORIGIN}`, transactionData };
 
 let issuer: CryptoKeyPair;
@@ -24,7 +24,7 @@ const expectations = (over: Partial<Expectations> = {}): Expectations => ({
 	nonce: binding.nonce,
 	audience: binding.audience,
 	transactionData,
-	requiredClaims: ["bank", "last4"],
+	requiredClaims: ["credential_id"],
 	...over,
 });
 
@@ -39,13 +39,16 @@ beforeAll(async () => {
 });
 
 describe("issued credential", () => {
-	it("is an SD-JWT VC with every card claim selectively disclosable and bound to the device key", async () => {
+	it("is an SD-JWT VC with the DPC claims selectively disclosable and bound to the device key", async () => {
 		const { issuerJwt, disclosures, kbJwt } = splitSdJwt(credential);
 		expect(kbJwt).toBe("");
 		const payload = JSON.parse(new TextDecoder().decode(base64url.decode(issuerJwt.split(".")[1]!)));
 		expect(payload).toMatchObject({ vct: PAYMENT_CARD_VCT, _sd_alg: "sha-256", cnf: { jwk: { kty: "EC", crv: "P-256", x: deviceJwk.x, y: deviceJwk.y } } });
-		expect(payload).not.toHaveProperty("bank");
-		expect(disclosures.map((d) => decodeDisclosure(d).name).sort()).toEqual(["art", "bank", "funding_type", "last4"]);
+		expect(payload).toMatchObject({ "vct#integrity": PAYMENT_CARD_VCT_INTEGRITY });
+		expect(payload.exp).toBe(payload.iat + 365 * 24 * 3600);
+		// Schema 1.8 allows nothing else in the payload.
+		expect(Object.keys(payload).sort()).toEqual(["_sd", "_sd_alg", "cnf", "exp", "iat", "iss", "vct", "vct#integrity"]);
+		expect(disclosures.map((d) => decodeDisclosure(d).name).sort()).toEqual(["credential_id", "network"]);
 		expect([...(payload._sd as string[])].sort()).toEqual((await Promise.all(disclosures.map(disclosureDigest))).sort());
 	});
 });
@@ -83,8 +86,9 @@ describe("provisioning endpoint", () => {
 	it("issues a credential for a lab card bound to the given public key", async () => {
 		const response = await provision({ instrumentId: BLUE_DEBIT.id, deviceKey: deviceJwk });
 		expect(response.status).toBe(200);
-		const { credential } = (await response.json()) as { credential: string };
-		expect(splitSdJwt(credential).disclosures).toHaveLength(4);
+		const { credential, credential_metadata } = (await response.json()) as { credential: string; credential_metadata: Record<string, { display: unknown[] }> };
+		expect(splitSdJwt(credential).disclosures).toHaveLength(2);
+		expect(credential_metadata["urn:emvco:dpc:card:meta:1"]!.display[0]).toMatchObject({ last_four: "4444", type: { code: "DEBIT" }, issuer: { branding: { name: "Blue Bank" } } });
 	});
 
 	it("refuses unknown instruments, private keys and other origins", async () => {
@@ -96,18 +100,18 @@ describe("provisioning endpoint", () => {
 
 describe("verifyPresentation", () => {
 	it("accepts a presentation of the requested claims bound to this request", async () => {
-		const presentation = await presentSdJwt(credential, ["bank", "last4"], binding, device.privateKey);
+		const presentation = await presentSdJwt(credential, ["credential_id"], binding, device.privateKey);
 		const result = await verifyPresentation(presentation, expectations());
 		expect(failed(result.checks as unknown as Record<string, boolean>)).toEqual([]);
 		expect(result.ok).toBe(true);
-		expect(result.disclosed).toEqual({ bank: "Blue Bank", last4: "4444" });
-		expect(result.undisclosed).toBe(2);
+		expect(result.disclosed).toEqual({ credential_id: BLUE_DEBIT.kind === "card" && BLUE_DEBIT.credentialId });
+		expect(result.undisclosed).toBe(1);
 		expect(result.nonce).toBe(binding.nonce);
 	});
 
 	it("rejects another nonce, audience or amount", async () => {
-		const presentation = await presentSdJwt(credential, ["bank", "last4"], binding, device.privateKey);
-		const otherAmount = [base64url.encode(JSON.stringify({ type: "digital-credential-payment", credential_ids: ["card"], amount: { currency: "USD", value: "1.00" } }))];
+		const presentation = await presentSdJwt(credential, ["credential_id"], binding, device.privateKey);
+		const otherAmount = [base64url.encode(JSON.stringify({ type: "urn:fido:dpc:payment:1", credential_ids: ["card"], amount: { currency: "USD", value: "1.00" } }))];
 		expect(failed((await verifyPresentation(presentation, expectations({ nonce: "other-nonce-000000" }))).checks as never)).toEqual(["nonce"]);
 		expect(failed((await verifyPresentation(presentation, expectations({ audience: "origin:https://attacker.example" }))).checks as never)).toEqual(["audience"]);
 		expect(failed((await verifyPresentation(presentation, expectations({ transactionData: otherAmount }))).checks as never)).toEqual(["amount"]);
@@ -115,7 +119,7 @@ describe("verifyPresentation", () => {
 
 	it("rejects a key binding JWT not signed by the credential's key", async () => {
 		const other = await generateKeyPair("ES256");
-		const presentation = await presentSdJwt(credential, ["bank", "last4"], binding, other.privateKey);
+		const presentation = await presentSdJwt(credential, ["credential_id"], binding, other.privateKey);
 		const result = await verifyPresentation(presentation, expectations());
 		expect(result.ok).toBe(false);
 		expect(result.checks.holderBinding).toBe(false);
@@ -124,44 +128,47 @@ describe("verifyPresentation", () => {
 	it("rejects a credential not signed by the trusted issuer", async () => {
 		const rogue = await generateKeyPair("ES256");
 		const forged = await issueCredential(BLUE_DEBIT, deviceJwk, rogue.privateKey);
-		const result = await verifyPresentation(await presentSdJwt(forged, ["bank", "last4"], binding, device.privateKey), expectations());
+		const result = await verifyPresentation(await presentSdJwt(forged, ["credential_id"], binding, device.privateKey), expectations());
 		expect(result.checks.issuerSignature).toBe(false);
 		expect(result.ok).toBe(false);
 	});
 
 	it("rejects a disclosure the issuer did not sign", async () => {
-		const presentation = await presentSdJwt(credential, ["bank"], binding, device.privateKey);
-		const { issuerJwt, kbJwt } = splitSdJwt(presentation);
-		const fake = encodeDisclosure("salt", "last4", "9999");
-		const bank = splitSdJwt(presentation).disclosures[0]!;
-		// Re-sign the KB-JWT over the altered presentation so only the disclosure check can catch it.
-		const altered = `${issuerJwt}~${bank}~${fake}~`;
+		const { issuerJwt } = splitSdJwt(await presentSdJwt(credential, [], binding, device.privateKey));
+		const fake = encodeDisclosure("salt", "credential_id", "urn:uuid:someone-else");
+		// Sign the KB-JWT over the altered presentation so only the disclosure check can catch it.
+		const altered = `${issuerJwt}~${fake}~`;
 		const kb = await new SignJWT({ nonce: binding.nonce, sd_hash: await sha256(altered), transaction_data_hashes: await Promise.all(transactionData.map(sha256)) })
 			.setProtectedHeader({ alg: "ES256", typ: "kb+jwt" })
 			.setAudience(binding.audience)
 			.setIssuedAt()
 			.sign(device.privateKey);
-		expect(kbJwt).not.toBe("");
 		const result = await verifyPresentation(altered + kb, expectations());
 		expect(failed(result.checks as never)).toEqual(["disclosures", "requestedClaims"]);
-		expect(result.disclosed).toEqual({ bank: "Blue Bank" });
+		expect(result.disclosed).toEqual({});
+	});
+
+	it("rejects an expired credential", async () => {
+		const presentation = await presentSdJwt(credential, ["credential_id"], binding, device.privateKey);
+		const result = await verifyPresentation(presentation, expectations({ now: Date.now() + 366 * 24 * 3600_000 }));
+		expect(failed(result.checks as never)).toEqual(["credentialType", "fresh"]);
 	});
 
 	it("rejects a disclosure added after the holder signed", async () => {
-		const presentation = await presentSdJwt(credential, ["bank", "last4"], binding, device.privateKey);
-		const art = splitSdJwt(credential).disclosures.find((d) => decodeDisclosure(d).name === "art")!;
+		const presentation = await presentSdJwt(credential, ["credential_id"], binding, device.privateKey);
+		const art = splitSdJwt(credential).disclosures.find((d) => decodeDisclosure(d).name === "network")!;
 		const i = presentation.lastIndexOf("~");
 		const result = await verifyPresentation(`${presentation.slice(0, i)}~${art}${presentation.slice(i)}`, expectations());
 		expect(failed(result.checks as never)).toEqual(["sdHash"]);
 	});
 
 	it("rejects a presentation that withholds a requested claim", async () => {
-		const result = await verifyPresentation(await presentSdJwt(credential, ["bank"], binding, device.privateKey), expectations());
+		const result = await verifyPresentation(await presentSdJwt(credential, [], binding, device.privateKey), expectations());
 		expect(failed(result.checks as never)).toEqual(["requestedClaims"]);
 	});
 
 	it("rejects a stale key binding JWT", async () => {
-		const presentation = await presentSdJwt(credential, ["bank", "last4"], binding, device.privateKey);
+		const presentation = await presentSdJwt(credential, ["credential_id"], binding, device.privateKey);
 		const result = await verifyPresentation(presentation, expectations({ now: Date.now() + 10 * 60_000 }));
 		expect(failed(result.checks as never)).toEqual(["fresh"]);
 	});
