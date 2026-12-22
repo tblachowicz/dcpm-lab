@@ -8,7 +8,12 @@
 </head>
 <body>
 <main class="stage">
+  <div class="lab-bar">
+    <span class="lab-bar-label"></span>
+    <button type="button" class="lab-menu" aria-label="Choose phone and scenario" aria-expanded="false">&#9776;</button>
+  </div>
   <aside class="panel">
+    <button type="button" class="lab-close" aria-label="Close">&#10005;</button>
     <h1><a class="home" href="" title="Refresh">DCPM Lab</a></h1>
     <p>An interactive mock of the W3C Digital Credential Payment Method for card payments. Each party runs on its own origin.</p>
     <section aria-labelledby="platform-title">
@@ -21,13 +26,13 @@
       <div class="scenario-info" aria-live="polite"></div>
       <p class="muted">Tap <em>Buy now</em> in the shop, choose a card or account in the payment sheet if there is more than one, tap <em>Pay</em>, then confirm in the wallet.</p>
     </section>
-    <section aria-labelledby="controls-title">
+    <section class="wide-only" aria-labelledby="controls-title">
       <h2 id="controls-title">Lab controls</h2>
       <h3><label for="fault">What goes wrong</label></h3>
       <select id="fault" class="faults"></select>
       <p class="fault-info control-info" aria-live="polite"></p>
     </section>
-    <section aria-labelledby="parties-title">
+    <section class="wide-only" aria-labelledby="parties-title">
       <h2 id="parties-title">Parties</h2>
       <ul class="parties">
         <li><a data-site="shop" href="#">DCPM Lab Shop</a>: the merchant, in the phone's browser tab.</li>

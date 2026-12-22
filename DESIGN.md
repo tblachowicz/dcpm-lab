@@ -48,7 +48,7 @@ How they connect:
 
 ## Phone emulation
 
-- The stage shows a phone at a fixed CSS viewport per platform (412 x 915 for Android, 402 x 874 for iOS), scaled down to fit the window. On a narrow screen, such as a real phone, the hardware frame and emulated system bars are dropped and the screen fills the window.
+- The stage shows a phone at a fixed CSS viewport per platform (412 x 915 for Android, 402 x 874 for iOS), scaled down to fit the window. On a narrow screen, such as a real phone, the hardware frame and emulated system bars are dropped and the screen fills the window. A thin bar of the lab above it names the phone and scenario and opens a menu to change them (added 2026-12-22); the lab controls, party links and inspector stay on wider screens only.
 - Android: a generic Android phone with a punch-hole camera, a Material 3 look and a gesture navigation bar. The browser looks like Chrome on Android: toolbar with the site's host and connection icon, tab switcher and menu, but no product logos. The payment sheet is a bottom sheet. The wallet appears as a system bottom sheet in the wallet's own colours, followed by a fingerprint prompt (the simulated "Verify it's you" step).
 - Platforms are a parameter (`platform=android|ios`) passed from the stage to the browser stand-in and on to the wallet. They share the sheet's and the wallet's logic and differ in looks and in the biometric.
 - iOS (added 2026-12-21): a generic iPhone with a Dynamic Island, a Safari-style toolbar with the address at the bottom, and sheets in the iOS style. After Confirm in the credential manager, Face ID starts by itself and takes the place of the button; Android asks for a touch on the fingerprint sensor. This is a mock: it says nothing about what real Safari supports.

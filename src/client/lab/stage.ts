@@ -1,6 +1,7 @@
 // The lab stage: the emulated phone's hardware around the browser stand-in,
 // with the platform and scenario choice. On a narrow screen (a real phone) the
-// hardware and emulated system bars are dropped and the screen fills the window.
+// hardware and emulated system bars are dropped, the screen fills the window, and
+// the choice moves into a menu opened from a thin bar above it.
 import { PLATFORMS, platformFrom, type Platform } from "../../shared/platforms.ts";
 import type { SetCards, SyncReply } from "../../shared/protocol.ts";
 import { FAULTS, faultFrom, SHOP_CHECKOUT_PARAM, SHOP_FAULT_PARAM, type Fault } from "../../shared/lab-controls.ts";
@@ -15,6 +16,28 @@ const wrap = document.querySelector<HTMLElement>(".device-wrap")!;
 const device = document.querySelector<HTMLElement>(".device")!;
 const screen = document.querySelector<HTMLIFrameElement>(".screen")!;
 const choices = document.querySelector<HTMLElement>(".platforms")!;
+
+const stage = document.querySelector<HTMLElement>(".stage")!;
+const barLabel = document.querySelector<HTMLElement>(".lab-bar-label")!;
+const menuButton = document.querySelector<HTMLButtonElement>(".lab-menu")!;
+const closeButton = document.querySelector<HTMLButtonElement>(".lab-close")!;
+
+/** The narrow screen's menu: the panel with the phone and scenario choice. */
+function showMenu(open: boolean): void {
+	if (open === stage.classList.contains("menu-open")) return;
+	stage.classList.toggle("menu-open", open);
+	menuButton.setAttribute("aria-expanded", String(open));
+	(open ? closeButton : menuButton).focus();
+}
+menuButton.addEventListener("click", () => showMenu(true));
+closeButton.addEventListener("click", () => showMenu(false));
+addEventListener("keydown", (e) => {
+	if (e.key === "Escape") showMenu(false);
+});
+
+function describeBar(): void {
+	barLabel.textContent = `${PLATFORMS[platform].os} - ${scenario}. ${SCENARIOS[scenario].title}`;
+}
 
 for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-site]")) {
 	a.href = `${originFor(a.dataset.site as Site, location.origin)}/`;
@@ -52,6 +75,7 @@ function load(): void {
 	inspector.clear();
 	screen.src = url.href;
 	device.dataset.platform = platform;
+	describeBar();
 	fit();
 	for (const button of choices.querySelectorAll<HTMLButtonElement>("button")) {
 		button.setAttribute("aria-checked", String(button.value === platform));
@@ -65,6 +89,7 @@ function setParam(name: string, value: string): void {
 }
 
 function choose(next: Platform): void {
+	showMenu(false);
 	if (next === platform) return;
 	platform = next;
 	setParam("platform", platform);
@@ -123,6 +148,7 @@ const controls = () => [...scenarioChoices.querySelectorAll("button"), faultChoi
 /** Sets up the scenario and lab controls in every wallet, then reloads the phone so checkout starts fresh. */
 async function applyScenario(): Promise<void> {
 	describeScenario();
+	describeBar();
 	preparing.hidden = false;
 	preparing.textContent = "Setting up the scenario…";
 	controls().forEach((c) => (c.disabled = true));
@@ -148,6 +174,7 @@ for (const s of Object.values(SCENARIOS).sort((a, b) => a.id.localeCompare(b.id)
 	button.value = s.id;
 	button.innerHTML = `<span class="number">${s.id}</span><span>${s.title}</span>`;
 	button.addEventListener("click", () => {
+		showMenu(false);
 		if (s.id === scenario) return;
 		scenario = s.id;
 		setParam("scenario", scenario);
