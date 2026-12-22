@@ -5,7 +5,7 @@
 	"scripts": {
 		"dev": "cf dev",
 		"build": "cf build",
-		"deploy": "cf deploy",
+		"deploy": "cf deploy && node scripts/deploy-proxies.mjs",
 		"check": "cf workers types && vp check && tsc -p tsconfig.client.json",
 		"format": "vp fmt",
 		"test": "vp test",

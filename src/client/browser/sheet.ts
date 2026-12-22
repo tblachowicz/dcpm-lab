@@ -15,7 +15,7 @@ import type {
 	WalletToBrowser,
 } from "../../shared/protocol.ts";
 import { PLATFORMS, type Platform } from "../../shared/platforms.ts";
-import { originFor } from "../../shared/sites.ts";
+import { originFor, publicOrigin } from "../../shared/sites.ts";
 import { WALLETS, type InstrumentRecord } from "../../shared/wallets.ts";
 import { svgDataUrl, walletIconSvg } from "../../shared/wallet-icons.ts";
 import { matchingQueryId, matchingRecords, metadataFor } from "./instruments.ts";
@@ -71,8 +71,8 @@ function onOpen(event: MessageEvent<OpenSheet>): void {
 	const port = event.ports[0];
 	session = {
 		port,
-		merchantOrigin: event.origin,
-		merchantName: String(event.data.pageTitle ?? "").trim().slice(0, 60) || new URL(event.origin).host,
+		merchantOrigin: publicOrigin(event.origin),
+		merchantName: String(event.data.pageTitle ?? "").trim().slice(0, 60) || new URL(publicOrigin(event.origin)).host,
 		credentialQuery: event.data.credentialQuery,
 		details: event.data.details,
 		instruments: matchingRecords(event.data.credentialQuery),

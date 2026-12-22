@@ -4,6 +4,8 @@ An interactive mock of the W3C [Digital Credential Payment Method](https://githu
 
 Live: <https://dcpm-lab.loft70.dev>
 
+Also live, for networks that block `loft70.dev`: <https://dcpm-lab.loft70.workers.dev>. There the other sites are `dcpm-lab-<site>.loft70.workers.dev`, served through the Workers in `proxy/`. Before the first deploy from a fresh clone, run `npm install` in `proxy/` too.
+
 Everything is a demo: fictional banks, wallets and merchant, a demo issuer, no real payment. The cryptography on the wire is real (signed request, key-bound presentation, encrypted response).
 
 ## What you can try
@@ -29,7 +31,7 @@ One Cloudflare Worker serves every party. Each party is a separate origin, so th
 | Origin | Role |
 |---|---|
 | `dcpm-lab.loft70.dev` | Lab page: the phone, scenarios, inspector |
-| `shop.dcpm-lab.loft70.dev` | Merchant: Lab Shop, its page and its server endpoints |
+| `shop.dcpm-lab.loft70.dev` | Merchant: DCPM Lab Shop, its page and its server endpoints |
 | `browser.dcpm-lab.loft70.dev` | Browser stand-in: toolbar, payment sheet, DCPM state machine |
 | `yellow-wallet.dcpm-lab.loft70.dev` | Wallet |
 | `orange-wallet.dcpm-lab.loft70.dev` | Wallet |

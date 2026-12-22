@@ -1,0 +1,16 @@
+{
+	"name": "dcpm-lab-proxy",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "^2.0.0",
+		"cf": "^1.1.0",
+		"vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
+		"vite-plus": "1.4.0",
+		"vitest": "5.0.5"
+	},
+	"overrides": {
+		"vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
+		"vitest": "5.0.5"
+	}
+}

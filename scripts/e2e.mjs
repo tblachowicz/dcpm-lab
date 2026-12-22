@@ -14,6 +14,8 @@ const only = (process.argv[4] ?? "1,2,3a,3b-wallet,3b-bank,4,2c,5a-card,5a-bank,
 /** The emulated phone: `PLATFORM=ios npm run e2e` checks the iOS one. */
 const platform = process.env.PLATFORM === "ios" ? "ios" : "android";
 const executablePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+/** Whether a URL is on `site`: "shop.dcpm-lab...", or "dcpm-lab-shop..." on workers.dev. */
+const onSite = (url, site) => [`${site}.`, `dcpm-lab-${site}.`].some((start) => new URL(url).hostname.startsWith(start));
 if (shots) mkdirSync(shots, { recursive: true });
 
 const BLUE_DEBIT = { wallet: "yellow-wallet", id: "card-blue-debit-4444", cardId: "urn:uuid:0b7e4d12-95a3-4f68-8c21-6a4d9e1f3b57", kind: "card", bank: "Blue Bank", fundingType: "debit", last4: "4444" };
@@ -159,8 +161,8 @@ async function run(id, page) {
 	url.searchParams.set("fault", scenario.fault ?? "none");
 	url.searchParams.set("platform", platform);
 	await page.goto(url.href, { waitUntil: "networkidle0" });
-	const phone = await frameAt(page, (u) => u.hostname.startsWith("browser.") && u.pathname === "/");
-	const shop = await frameAt(page, (u) => u.hostname.startsWith("shop."));
+	const phone = await frameAt(page, (u) => onSite(u, "browser") && u.pathname === "/");
+	const shop = await frameAt(page, (u) => onSite(u, "shop"));
 	const buyButton = scenario.button ? `#buttons button[data-offer="${scenario.button}"]` : "#buttons button";
 	await shop.waitForSelector(buyButton);
 	// The platform's own stylesheet is applied: without it the tab does not fill the screen.
@@ -209,7 +211,7 @@ async function run(id, page) {
 
 	const paying = scenario.taps.at(-1);
 	const wallet = await frameAt(page, (u) => u.pathname.startsWith("/present/"));
-	if (!new URL(wallet.url()).hostname.startsWith(`${paying.wallet}.`)) fail(`the request went to ${wallet.url()}, expected ${paying.wallet}`);
+	if (!onSite(wallet.url(), paying.wallet)) fail(`the request went to ${wallet.url()}, expected ${paying.wallet}`);
 	await wallet.waitForSelector('[data-action="confirm"]', { timeout: 15_000 });
 	await settled(wallet);
 	await shot("wallet-approval");
@@ -279,7 +281,7 @@ async function run(id, page) {
 	if (id === "1") {
 		const before = (await inspectorSteps(page)).length;
 		await shop.evaluate(() => {
-			const lab = location.origin.replace("//shop.", "//");
+			const lab = location.origin.replace("//shop.", "//").replace("//dcpm-lab-shop.", "//dcpm-lab.");
 			window.top.postMessage({ type: "dcpm:trace", step: "wallet.presented", data: { presentation: "forged" } }, lab);
 			window.top.postMessage({ type: "dcpm:trace", step: "sheet.opened", data: {} }, lab);
 		});

@@ -3,7 +3,7 @@
 export const PAYMENT_METHOD = "digital-credential-payment";
 
 /** The merchant's name, as the payee of its transaction data. */
-export const MERCHANT_NAME = "Lab Shop";
+export const MERCHANT_NAME = "DCPM Lab Shop";
 
 /** A card is an EMVCo DPC card credential, schema 1.8. */
 export const PAYMENT_CARD_VCT = "urn:emvco:dpc:card:1";

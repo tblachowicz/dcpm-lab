@@ -17,6 +17,7 @@ import {
 } from "../shared/checkout.ts";
 import { DEMO_ISSUER_PUBLIC_JWK } from "../shared/demo-issuer.ts";
 import { DCPM_TRANSACTION_DATA_TYPE, TRANSACTION_DATA_TYPE, type DcpmTransactionData, type PaymentTransactionData } from "../shared/transaction-data.ts";
+import { publicOrigin } from "../shared/sites.ts";
 import type { Attempt, Order, Orders } from "./orders.ts";
 import { MalformedPresentation, verifyPresentation } from "./verify-presentation.ts";
 
@@ -57,9 +58,9 @@ export async function handleShopApi(request: Request, deps: ShopDeps): Promise<R
 		case "/api/orders":
 			return createOrder(body, deps);
 		case "/api/sign-presentation-request":
-			return signRequest(url.origin, body, deps);
+			return signRequest(publicOrigin(url.origin), body, deps);
 		case "/api/complete":
-			return complete(url.origin, body, deps);
+			return complete(publicOrigin(url.origin), body, deps);
 		default:
 			return json({ error: "not_found" }, 404);
 	}

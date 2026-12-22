@@ -20,7 +20,8 @@ export default defineConfig({
 			"blue-bank.dcpm-lab.loft70.dev",
 			"purple-bank.dcpm-lab.loft70.dev",
 		],
-		workersDev: false,
+		// Also at dcpm-lab.loft70.workers.dev; the other sites get there through proxy/.
+		workersDev: true,
 		previewUrls: false,
 		observability: { enabled: true },
 		env: {

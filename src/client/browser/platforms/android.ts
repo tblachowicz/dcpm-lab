@@ -3,6 +3,7 @@
 // No product logos (DESIGN.md, "Phone emulation").
 import "@fontsource-variable/roboto";
 import "./android.css";
+import { publicOrigin } from "../../../shared/sites.ts";
 import type { PhoneScreen } from "./screen.ts";
 
 const ICONS = {
@@ -39,7 +40,7 @@ export function renderAndroid(root: HTMLElement, options: { url: URL; showBars: 
 	const time = root.querySelector<HTMLElement>(".time")!;
 	time.textContent = clock();
 	setInterval(() => (time.textContent = clock()), 15_000);
-	root.querySelector(".host")!.textContent = options.url.host;
+	root.querySelector(".host")!.textContent = new URL(publicOrigin(options.url.origin)).host;
 
 	const tab = root.querySelector<HTMLIFrameElement>(".tab")!;
 	tab.src = options.url.href;

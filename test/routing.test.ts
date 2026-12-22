@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { handle, type Deps } from "../src/worker/index.ts";
-import { originFor, siteForHost } from "../src/shared/sites.ts";
+import { originFor, publicOrigin, siteForHost } from "../src/shared/sites.ts";
 
 describe("siteForHost", () => {
 	it.each([
@@ -106,5 +106,16 @@ describe("worker", () => {
 	it("rejects unknown hosts", async () => {
 		const response = await exports.default.fetch("https://example.com/");
 		expect(response.status).toBe(404);
+	});
+});
+
+describe("workers.dev addresses", () => {
+	it("serves each site and calls itself by the loft70.dev name", () => {
+		const host = "dcpm-lab-yellow-wallet.loft70.workers.dev";
+		expect(siteForHost(host)).toBe("yellow-wallet");
+		expect(originFor("lab", `https://${host}`)).toBe("https://dcpm-lab.loft70.workers.dev");
+		expect(originFor("shop", `https://${host}`)).toBe("https://dcpm-lab-shop.loft70.workers.dev");
+		expect(publicOrigin(`https://${host}`)).toBe("https://yellow-wallet.dcpm-lab.loft70.dev");
+		expect(publicOrigin("https://dcpm-lab.loft70.workers.dev")).toBe("https://dcpm-lab.loft70.dev");
 	});
 });

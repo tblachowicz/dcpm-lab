@@ -2,6 +2,7 @@
 // Island, the address bar in a toolbar at the bottom, home indicator. No
 // product logos (DESIGN.md, "Phone emulation").
 import "./ios.css";
+import { publicOrigin } from "../../../shared/sites.ts";
 import type { PhoneScreen } from "./screen.ts";
 
 const ICONS = {
@@ -37,7 +38,7 @@ export function renderIos(root: HTMLElement, options: { url: URL; showBars: bool
 	const time = root.querySelector<HTMLElement>(".time")!;
 	time.textContent = clock();
 	setInterval(() => (time.textContent = clock()), 15_000);
-	root.querySelector(".host")!.textContent = options.url.host;
+	root.querySelector(".host")!.textContent = new URL(publicOrigin(options.url.origin)).host;
 
 	const tab = root.querySelector<HTMLIFrameElement>(".tab")!;
 	tab.src = options.url.href;
