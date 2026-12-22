@@ -1,11 +1,11 @@
 // The parties in the lab, each served from its own origin.
-// Production hosts live under dcpm-lab.loft70.net; for local development the
+// Production hosts live under dcpm-lab.loft70.dev; for local development the
 // same names work under dcpm-lab.localhost, which browsers resolve to loopback.
 export const SITES = ["lab", "shop", "browser", "yellow-wallet", "orange-wallet", "blue-bank", "purple-bank"] as const;
 
 export type Site = (typeof SITES)[number];
 
-const ROOTS = ["dcpm-lab.loft70.net", "dcpm-lab.localhost"];
+const ROOTS = ["dcpm-lab.loft70.dev", "dcpm-lab.localhost"];
 
 function rootOf(hostname: string): { root: string; label: string | null } | null {
 	const host = hostname.toLowerCase();

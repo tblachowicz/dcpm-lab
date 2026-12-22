@@ -11,7 +11,7 @@ import type { PresentRequest } from "../../shared/protocol.ts";
  * would validate the x5c chain against its trust framework instead.
  */
 const TRUSTED_MERCHANTS = [
-	{ certificate: pemBody(merchantCertPem), hosts: ["shop.dcpm-lab.loft70.net", "shop.dcpm-lab.localhost"] },
+	{ certificate: pemBody(merchantCertPem), hosts: ["shop.dcpm-lab.loft70.dev", "shop.dcpm-lab.localhost"] },
 ];
 
 function pemBody(pem: string): string {

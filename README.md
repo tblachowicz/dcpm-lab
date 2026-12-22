@@ -2,7 +2,7 @@
 
 An interactive mock of the W3C [Digital Credential Payment Method](https://github.com/w3c/digital-credential-payment-method) (DCPM): paying on the web with a digital payment credential from a wallet, inside a Payment Request API call. It shows what the user sees and what data crosses each trust boundary, for discussion in payment teams and in EMVCo and FIDO working groups.
 
-Live: <https://dcpm-lab.loft70.net>
+Live: <https://dcpm-lab.loft70.dev>
 
 Everything is a demo: fictional banks, wallets and merchant, a demo issuer, no real payment. The cryptography on the wire is real (signed request, key-bound presentation, encrypted response).
 
@@ -28,13 +28,13 @@ One Cloudflare Worker serves every party. Each party is a separate origin, so th
 
 | Origin | Role |
 |---|---|
-| `dcpm-lab.loft70.net` | Lab page: the phone, scenarios, inspector |
-| `shop.dcpm-lab.loft70.net` | Merchant: Lab Shop, its page and its server endpoints |
-| `browser.dcpm-lab.loft70.net` | Browser stand-in: toolbar, payment sheet, DCPM state machine |
-| `yellow-wallet.dcpm-lab.loft70.net` | Wallet |
-| `orange-wallet.dcpm-lab.loft70.net` | Wallet |
-| `blue-bank.dcpm-lab.loft70.net` | Blue Bank app: the credential manager of the bank account |
-| `purple-bank.dcpm-lab.loft70.net` | Purple Bank app: the credential manager of the Purple Bank card in scenario 3b |
+| `dcpm-lab.loft70.dev` | Lab page: the phone, scenarios, inspector |
+| `shop.dcpm-lab.loft70.dev` | Merchant: Lab Shop, its page and its server endpoints |
+| `browser.dcpm-lab.loft70.dev` | Browser stand-in: toolbar, payment sheet, DCPM state machine |
+| `yellow-wallet.dcpm-lab.loft70.dev` | Wallet |
+| `orange-wallet.dcpm-lab.loft70.dev` | Wallet |
+| `blue-bank.dcpm-lab.loft70.dev` | Blue Bank app: the credential manager of the bank account |
+| `purple-bank.dcpm-lab.loft70.dev` | Purple Bank app: the credential manager of the Purple Bank card in scenario 3b |
 
 ```mermaid
 flowchart LR
@@ -101,7 +101,7 @@ Then open <http://dcpm-lab.localhost:5173/>.
 npm run typecheck
 npm test
 npm run e2e                                      # needs npm run dev
-npm run e2e -- https://dcpm-lab.loft70.net/      # against production
+npm run e2e -- https://dcpm-lab.loft70.dev/      # against production
 ```
 
 ## Deploying

@@ -9,7 +9,7 @@ const good = {
 	credential_ids: ["card"],
 	transaction_id: "a1b2c3d4e5f6a7b8",
 	amount: { currency: "USD", value: "22.50" },
-	payee: { name: "Lab Shop", website: "https://shop.dcpm-lab.loft70.net/" },
+	payee: { name: "Lab Shop", website: "https://shop.dcpm-lab.loft70.dev/" },
 };
 const dcpm = { type: "digital-credential-payment", credential_ids: ["card"], amount: good.amount };
 const encode = (value: unknown) => base64url.encode(JSON.stringify(value));

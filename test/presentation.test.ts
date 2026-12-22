@@ -8,7 +8,7 @@ import { MalformedPresentation, verifyPresentation, type Expectations } from "..
 
 const BLUE_DEBIT = INSTRUMENTS.find((i) => i.kind === "card")!;
 const CHECKING = INSTRUMENTS.find((i) => i.kind === "bank")!;
-const ORIGIN = "https://shop.dcpm-lab.loft70.net";
+const ORIGIN = "https://shop.dcpm-lab.loft70.dev";
 const transactionData = [base64url.encode(JSON.stringify({ type: "urn:fido:dpc:payment:1", credential_ids: ["card"], amount: { currency: "USD", value: "22.50" } }))];
 const binding = { nonce: "n-0123456789abcdef", audience: `origin:${ORIGIN}`, transactionData };
 
@@ -78,7 +78,7 @@ describe("provisioning endpoint", () => {
 	const provision = async (body: unknown, headers: Record<string, string> = {}) => {
 		const issuerKey = await exportPKCS8(issuer.privateKey);
 		return handleWalletApi(
-			new Request("https://yellow-wallet.dcpm-lab.loft70.net/api/provision", { method: "POST", headers, body: JSON.stringify(body) }),
+			new Request("https://yellow-wallet.dcpm-lab.loft70.dev/api/provision", { method: "POST", headers, body: JSON.stringify(body) }),
 			{ issuerKey },
 		);
 	};
@@ -94,7 +94,7 @@ describe("provisioning endpoint", () => {
 	it("refuses unknown instruments, private keys and other origins", async () => {
 		expect((await provision({ instrumentId: "card-x", deviceKey: deviceJwk })).status).toBe(404);
 		expect((await provision({ instrumentId: BLUE_DEBIT.id, deviceKey: await exportJWK(issuer.privateKey) })).status).toBe(400);
-		expect((await provision({ instrumentId: BLUE_DEBIT.id, deviceKey: deviceJwk }, { origin: "https://shop.dcpm-lab.loft70.net" })).status).toBe(403);
+		expect((await provision({ instrumentId: BLUE_DEBIT.id, deviceKey: deviceJwk }, { origin: "https://shop.dcpm-lab.loft70.dev" })).status).toBe(403);
 	});
 });
 

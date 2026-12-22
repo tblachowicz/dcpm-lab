@@ -12,7 +12,7 @@ export const SD_ALG = "sha-256";
 export const TRANSACTION_DATA_HASH_ALG = "sha-256";
 
 /** The demo card issuer. Its public key is pinned in demo-issuer.ts. */
-export const DEMO_ISSUER = "https://credentials.dcpm-lab.loft70.net";
+export const DEMO_ISSUER = "https://credentials.dcpm-lab.loft70.dev";
 
 export async function sha256(text: string): Promise<string> {
 	return base64url.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));

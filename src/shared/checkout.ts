@@ -10,7 +10,7 @@ export const PAYMENT_CARD_VCT = "urn:emvco:dpc:card:1";
 /** `vct#integrity` of the Type Metadata of that type (schema 1.8, section A.3.1.4). */
 export const PAYMENT_CARD_VCT_INTEGRITY = "sha256-r22ij9nQJe7M0ussz9rnPMYr5wYNr4yTIVWGpGYRA54=";
 /** EMVCo DPC covers cards only, so the bank account type is the lab's own. */
-export const BANK_ACCOUNT_VCT = "https://credentials.dcpm-lab.loft70.net/bank-account";
+export const BANK_ACCOUNT_VCT = "https://credentials.dcpm-lab.loft70.dev/bank-account";
 
 /** The merchant's Credential Queries, one per kind of instrument it accepts. */
 const CARD_QUERY = {
